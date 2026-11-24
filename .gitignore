@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # .NET Core / Visual Studio Code gitignore
 bin/
 obj/
@@ -5,3 +6,12 @@ obj/
 *.user
 *.suo
 .DS_Store
+=======
+# .NET Core / Visual Studio
+[Bb]in/
+[Oo]bj/
+*.user
+*.suo
+.vs/
+.vscode/
+>>>>>>> develop
