@@ -46,8 +46,8 @@ class Program
             Console.WriteLine("3. Préstamos");
             Console.WriteLine("4. Búsquedas y reportes");
             Console.WriteLine("5. Guardar / Cargar datos");
-            Console.WriteLine("6. Probar Objetos y Modelos (EV07)");
-            Console.WriteLine("7. Comparación Array vs List (EV08)");
+            Console.WriteLine("6. Probar Objetos y Modelos");
+            Console.WriteLine("7. Comparación Array vs List");
             Console.WriteLine("8. Salir");
             Console.Write("Seleccione una opción (1-8): ");
             
@@ -269,7 +269,7 @@ class Program
     static void ProbarModelosYObjetos()
     {
         Console.Clear();
-        Console.WriteLine("=== PRUEBA DE OBJETOS Y MODELOS (EV07) ===\n");
+        Console.WriteLine("=== PRUEBA DE OBJETOS Y MODELOS ===\n");
 
         List<Libro> libros = libroService.ObtenerTodos();
         List<Usuario> usuarios = usuarioService.ObtenerTodos();
@@ -294,12 +294,15 @@ class Program
             Console.WriteLine($"Préstamo #{p.Id} EstaVencido(): {p.EstaVencido()}");
             Console.WriteLine($"Préstamo #{p.Id} DiasTranscurridos(): {p.DiasTranscurridos()}");
         }
+
+        Console.WriteLine("\nPresione cualquier tecla para continuar...");
+        Console.ReadKey();
     }
 
     static void CompararArrayVsList()
     {
         Console.Clear();
-        Console.WriteLine("=== COMPARACIÓN ARRAY VS LIST<T> (EV08) ===\n");
+        Console.WriteLine("=== COMPARACIÓN ARRAY VS LIST<T> ===\n");
 
         Console.WriteLine("1. EJEMPLO CON ARRAY (TAMAÑO FIJO):");
         string[] arregloLibros = new string[2];
@@ -327,6 +330,9 @@ class Program
         Console.WriteLine("\n--- EXPLICACIÓN DE DIFERENCIAS ---");
         Console.WriteLine("- ARRAY: Estructura de tamaño estático definido al instanciar. Acceso rápido por índice, pero requiere crear un nuevo array si se necesita cambiar su capacidad.");
         Console.WriteLine("- LIST<T>: Colección genérica dinámica de la capa System.Collections.Generic. Permite agregar (.Add), eliminar (.Remove), buscar y ordenar elementos fácilmente sin preocuparse por el tamaño de memoria previo.");
+
+        Console.WriteLine("\nPresione cualquier tecla para continuar...");
+        Console.ReadKey();
     }
 
     static void RegisterBook()
