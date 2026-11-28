@@ -6,15 +6,13 @@ namespace Biblioteca.Repositories
 {
     public interface IPrestamoRepository
     {
-        void Add(Prestamo prestamo);
-        Prestamo? GetById(string id);
-        List<Prestamo> GetAll();
-        void Update(Prestamo prestamo);
-        bool Delete(string id);
-        List<Prestamo> GetActivos();
-        List<Prestamo> GetDevueltos();
-        List<Prestamo> GetVencidos();
-        int Count();
-        double ObtenerPromedioDiasPrestamo();
+        long Crear(Prestamo prestamo);
+        IReadOnlyList<Prestamo> ObtenerTodos();
+        Prestamo? ObtenerPorId(long id);
+        bool Actualizar(Prestamo prestamo);
+        bool RegistrarDevolucion(long id, DateTime fechaDevolucion);
+        bool Eliminar(long id);
+        int Contar();
+        int ContarActivos();
     }
 }

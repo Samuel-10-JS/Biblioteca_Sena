@@ -1,61 +1,78 @@
 ﻿using System;
 using System.Collections.Generic;
+using Biblioteca.Data;
+using Biblioteca.Exceptions;
 using Biblioteca.Models;
 using Biblioteca.Services;
 using Biblioteca.Repositories;
 
 class Program
 {
+    static Database database;
     static LibroService libroService;
     static UsuarioService usuarioService;
     static PrestamoService prestamoService;
 
     static void Main(string[] args)
     {
-        DatabaseInitializer.Initialize();
+        try
+        {
+            database = new Database();
+            database.Initialize();
 
-        var libroRepository = new LibroRepository();
-        var usuarioRepository = new UsuarioRepository();
-        var prestamoRepository = new PrestamoRepository();
+            var libroRepository = new LibroRepository(database);
+            var usuarioRepository = new UsuarioRepository(database);
+            var prestamoRepository = new PrestamoRepository(database);
 
-        libroService = new LibroService(libroRepository);
-        usuarioService = new UsuarioService(usuarioRepository);
-        prestamoService = new PrestamoService(prestamoRepository, libroRepository, usuarioRepository);
+            libroService = new LibroService(libroRepository);
+            usuarioService = new UsuarioService(usuarioRepository);
+            prestamoService = new PrestamoService(prestamoRepository, libroRepository, usuarioRepository);
 
-        CargarDatosIniciales();
+            CargarDatosIniciales();
 
-        Console.WriteLine("========================================");
-        Console.WriteLine("  SISTEMA DE BIBLIOTECA - CONSOLA C#");
-        Console.WriteLine("========================================");
-        ShowMainMenu();
+            Console.WriteLine("========================================");
+            Console.WriteLine("  SISTEMA DE BIBLIOTECA - CONSOLA C#");
+            Console.WriteLine("========================================");
+            Console.WriteLine($"Base de datos: {database.RutaArchivo}");
+            ShowMainMenu();
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException ex)
+        {
+            Console.WriteLine($"[Error de acceso a datos] {ex.Message}");
+            Environment.ExitCode = 1;
+        }
     }
 
     static void CargarDatosIniciales()
     {
         if (libroService.ObtenerTotalLibros() == 0)
         {
-            Libro l1 = new Libro("L001", "C# Avanzado", "John Skeet", 2021, "Programación");
-            Libro l2 = new Libro("L002", "Clean Code", "Robert C. Martin", 2008, "Ingeniería") { Disponible = false };
-            libroService.AgregarLibro(l1);
-            libroService.AgregarLibro(l2);
+            Libro l1 = new Libro("978-84-415-4285-4", "C# Avanzado", "Jon Skeet", 2021, "Programación");
+            Libro l2 = new Libro("978-0-13-235088-4", "Clean Code", "Robert C. Martin", 2008, "Ingeniería");
+            libroService.CrearLibro(l1);
+            libroService.CrearLibro(l2);
         }
 
         if (usuarioService.ObtenerTotalUsuarios() == 0)
         {
             Usuario u1 = new Usuario("10203040", "Ana Pérez", "ana@mail.com", "3001234567");
             Usuario u2 = new Usuario("50607080", "Carlos Ruiz", "carlos@mail.com", "3107654321") { Activo = false };
-            usuarioService.AgregarUsuario(u1);
-            usuarioService.AgregarUsuario(u2);
+            usuarioService.CrearUsuario(u1);
+            usuarioService.CrearUsuario(u2);
         }
 
         if (prestamoService.ObtenerTotalPrestamos() == 0)
         {
-            var libro1 = libroService.BuscarPorIdOIsbn("L001");
-            var usuario1 = usuarioService.BuscarPorDocumento("10203040");
-            if (libro1 != null && usuario1 != null)
+            Libro? libro = libroService.BuscarPorIsbn("978-84-415-4285-4");
+            if (libro != null)
             {
-                Prestamo p1 = new Prestamo("P001", libro1, usuario1, DateTime.Now.AddDays(-10));
-                prestamoService.RegistrarPrestamo(p1, out _);
+                try
+                {
+                    prestamoService.RegistrarPrestamo(libro.Id, "10203040", 7);
+                }
+                catch (BibliotecaException)
+                {
+                }
             }
         }
     }
@@ -297,9 +314,9 @@ class Program
         Console.Clear();
         Console.WriteLine("=== PRUEBA DE OBJETOS Y MODELOS ===\n");
 
-        List<Libro> libros = libroService.ObtenerTodos();
-        List<Usuario> usuarios = usuarioService.ObtenerTodos();
-        List<Prestamo> prestamos = prestamoService.ObtenerTodos();
+        IReadOnlyList<Libro> libros = libroService.ObtenerTodos();
+        IReadOnlyList<Usuario> usuarios = usuarioService.ObtenerTodos();
+        IReadOnlyList<Prestamo> prestamos = prestamoService.ObtenerTodos();
 
         Console.WriteLine("--- RESÚMENES DESDE SERVICIOS ---");
         foreach (Libro l in libros) Console.WriteLine(l.ResumenCorto());
@@ -363,20 +380,29 @@ class Program
 
     static void RegisterBook()
     {
-        Console.WriteLine("\n--- REGISTRAR LIBRO (DESDE SERVICIO + SQLITE) ---");
-        Console.Write("Ingrese ID: ");
-        string id = Console.ReadLine();
-        Console.Write("Ingrese título: ");
-        string t = Console.ReadLine();
-        Console.Write("Ingrese autor: ");
-        string a = Console.ReadLine();
+        Console.WriteLine("\n--- REGISTRAR LIBRO (SQLITE) ---");
+        Console.Write("ISBN: ");
+        string isbn = Console.ReadLine() ?? "";
+        Console.Write("Título: ");
+        string titulo = Console.ReadLine() ?? "";
+        Console.Write("Autor: ");
+        string autor = Console.ReadLine() ?? "";
+        Console.Write("Año: ");
+        int.TryParse(Console.ReadLine(), out int anio);
+        Console.Write("Categoría: ");
+        string categoria = Console.ReadLine() ?? "";
 
-        Libro nuevo = new Libro(id, t, a, 2026, "General");
-        libroService.AgregarLibro(nuevo);
-
-        Console.WriteLine("\n[Libro Registrado en SQLite]");
-        Console.WriteLine(nuevo.DetalleCompleto());
-        Console.WriteLine($"Total Libros Registrados: {libroService.ObtenerTotalLibros()}");
+        try
+        {
+            Libro nuevo = libroService.CrearLibro(new Libro(isbn, titulo, autor, anio, categoria));
+            Console.WriteLine($"\n[Libro registrado en SQLite con ID {nuevo.Id}]");
+            Console.WriteLine(nuevo.DetalleCompleto());
+            Console.WriteLine($"Total libros registrados: {libroService.ObtenerTotalLibros()}");
+        }
+        catch (BibliotecaException ex)
+        {
+            Console.WriteLine($"\n[Error] {ex.Message}");
+        }
     }
 
     static void ListBooksMenu()
@@ -411,7 +437,7 @@ class Program
     static void ListBooksAll()
     {
         Console.WriteLine("\n--- TODOS LOS LIBROS EN BIBLIOTECA ---");
-        List<Libro> lista = libroService.ObtenerTodos();
+        IReadOnlyList<Libro> lista = libroService.ObtenerTodos();
         foreach (Libro l in lista)
         {
             Console.WriteLine(l.DetalleCompleto());
@@ -460,9 +486,13 @@ class Program
 
     static void ViewBookDetail()
     {
-        Console.Write("\nIngrese ID del libro: ");
-        string id = Console.ReadLine();
-        Libro l = libroService.BuscarPorIdOIsbn(id);
+        long id = LeerId("\nIngrese ID del libro: ");
+        if (id <= 0)
+        {
+            return;
+        }
+
+        Libro? l = libroService.BuscarPorId(id);
         if (l != null)
         {
             Console.WriteLine(l.DetalleCompleto());
@@ -475,43 +505,77 @@ class Program
 
     static void UpdateBookMenu()
     {
-        Console.Write("\nIngrese ID del libro a actualizar: ");
-        string id = Console.ReadLine();
-        Libro l = libroService.BuscarPorIdOIsbn(id);
-        if (l != null)
+        long id = LeerId("\nIngrese ID del libro a actualizar: ");
+        if (id <= 0)
         {
-            Console.Write("Ingrese nuevo título: ");
-            l.Titulo = Console.ReadLine();
-            libroService.UpdateLibro(l);
+            return;
+        }
+
+        Libro? l = libroService.BuscarPorId(id);
+        if (l == null)
+        {
+            Console.WriteLine("Libro no encontrado.");
+            return;
+        }
+
+        Console.Write("Ingrese nuevo título: ");
+        string titulo = Console.ReadLine() ?? "";
+        if (!string.IsNullOrWhiteSpace(titulo))
+        {
+            l.Titulo = titulo;
+        }
+
+        try
+        {
+            libroService.ActualizarLibro(l);
             Console.WriteLine("Libro actualizado:");
             Console.WriteLine(l.DetalleCompleto());
         }
-        else
+        catch (BibliotecaException ex)
         {
-            Console.WriteLine("Libro no encontrado.");
+            Console.WriteLine($"[Error] {ex.Message}");
         }
     }
 
     static void DeleteBook()
     {
-        Console.Write("\nIngrese ID del libro a eliminar: ");
-        string id = Console.ReadLine();
+        long id = LeerId("\nIngrese ID del libro a eliminar: ");
+        if (id <= 0)
+        {
+            return;
+        }
+
         try
         {
-            bool eliminado = libroService.EliminarLibro(id);
-            if (eliminado)
+            if (libroService.EliminarLibro(id))
             {
-                Console.WriteLine($"Libro '{id}' eliminado con éxito de SQLite.");
+                Console.WriteLine($"Libro {id} eliminado con éxito de SQLite.");
             }
             else
             {
-                Console.WriteLine($"No se pudo eliminar el libro '{id}' (puede estar prestado o no existir).");
+                Console.WriteLine($"No se pudo eliminar el libro {id}.");
             }
+        }
+        catch (BibliotecaException ex)
+        {
+            Console.WriteLine($"[Error] {ex.Message}");
         }
         catch (Microsoft.Data.Sqlite.SqliteException)
         {
-            Console.WriteLine($"[Error] No se puede eliminar el libro '{id}' porque tiene préstamos registrados.");
+            Console.WriteLine($"[Error] No se puede eliminar el libro {id} porque tiene préstamos registrados.");
         }
+    }
+
+    static long LeerId(string mensaje)
+    {
+        Console.Write(mensaje);
+        if (!long.TryParse(Console.ReadLine(), out long id) || id <= 0)
+        {
+            Console.WriteLine("ID inválido: debe ser un número mayor que cero.");
+            return 0;
+        }
+
+        return id;
     }
 
     static void RegisterUser()
@@ -523,7 +587,7 @@ class Program
         string n = Console.ReadLine();
 
         Usuario nuevo = new Usuario(d, n, $"{n}@mail.com", "3000000000");
-        usuarioService.AgregarUsuario(nuevo);
+        usuarioService.CrearUsuario(nuevo);
 
         Console.WriteLine("\n[Usuario Registrado en SQLite]");
         Console.WriteLine(nuevo.DetalleCompleto());
@@ -533,7 +597,7 @@ class Program
     static void ListUsers()
     {
         Console.WriteLine("\n--- TODOS LOS USUARIOS ---");
-        List<Usuario> lista = usuarioService.ObtenerTodos();
+        IReadOnlyList<Usuario> lista = usuarioService.ObtenerTodos();
         foreach (Usuario u in lista)
         {
             Console.WriteLine(u.DetalleCompleto());
@@ -564,7 +628,7 @@ class Program
         {
             Console.Write("Ingrese nuevo nombre: ");
             u.Nombre = Console.ReadLine();
-            usuarioService.UpdateUsuario(u);
+            usuarioService.ActualizarUsuario(u);
             Console.WriteLine("Usuario actualizado:");
             Console.WriteLine(u.DetalleCompleto());
         }
@@ -598,26 +662,30 @@ class Program
 
     static void CreateLoan()
     {
-        Console.WriteLine("\n--- CREAR PRÉSTAMO (DESDE SERVICIO + SQLITE) ---");
-        Console.Write("Ingrese ID Préstamo: ");
-        string id = Console.ReadLine();
-        Console.Write("Ingrese ID Libro: ");
-        string idLibro = Console.ReadLine();
-        Console.Write("Ingrese Documento Usuario: ");
-        string docUser = Console.ReadLine();
-
-        Libro libro = libroService.BuscarPorIdOIsbn(idLibro);
-        Usuario usuario = usuarioService.BuscarPorDocumento(docUser);
-        Prestamo nuevo = new Prestamo(id, libro ?? new Libro(), usuario ?? new Usuario(), DateTime.Now);
-
-        if (prestamoService.RegistrarPrestamo(nuevo, out string mensaje))
+        Console.WriteLine("\n--- CREAR PRÉSTAMO (SQLITE) ---");
+        long libroId = LeerId("ID del libro: ");
+        if (libroId <= 0)
         {
-            Console.WriteLine($"\n{mensaje}");
+            return;
+        }
+
+        Console.Write("Documento del usuario: ");
+        string documento = Console.ReadLine() ?? "";
+        Console.Write("Días de préstamo (Enter para 7): ");
+        if (!int.TryParse(Console.ReadLine(), out int dias))
+        {
+            dias = 7;
+        }
+
+        try
+        {
+            Prestamo nuevo = prestamoService.RegistrarPrestamo(libroId, documento, dias);
+            Console.WriteLine($"\n[Préstamo {nuevo.Id} registrado en SQLite]");
             Console.WriteLine(nuevo.DetalleCompleto());
         }
-        else
+        catch (BibliotecaException ex)
         {
-            Console.WriteLine($"\n[Error] {mensaje}");
+            Console.WriteLine($"\n[Error] {ex.Message}");
         }
     }
 
@@ -651,7 +719,7 @@ class Program
     static void ListLoansAll()
     {
         Console.WriteLine("\n--- TODOS LOS PRÉSTAMOS ---");
-        List<Prestamo> lista = prestamoService.ObtenerTodos();
+        IReadOnlyList<Prestamo> lista = prestamoService.ObtenerTodos();
         foreach (Prestamo p in lista)
         {
             Console.WriteLine(p.DetalleCompleto());
@@ -680,9 +748,13 @@ class Program
 
     static void ViewLoanDetail()
     {
-        Console.Write("\nIngrese ID Préstamo: ");
-        string id = Console.ReadLine();
-        Prestamo p = prestamoService.BuscarPorId(id);
+        long id = LeerId("\nIngrese ID Préstamo: ");
+        if (id <= 0)
+        {
+            return;
+        }
+
+        Prestamo? p = prestamoService.BuscarPorId(id);
         if (p != null)
         {
             Console.WriteLine(p.DetalleCompleto());
@@ -695,39 +767,54 @@ class Program
 
     static void RegisterReturn()
     {
-        Console.Write("\nIngrese ID Préstamo a devolver: ");
-        string id = Console.ReadLine();
-        if (prestamoService.RegistrarDevolucion(id, out string mensaje))
+        long id = LeerId("\nIngrese ID Préstamo a devolver: ");
+        if (id <= 0)
         {
-            Console.WriteLine($"\n{mensaje}");
-            Console.WriteLine(prestamoService.BuscarPorId(id).DetalleCompleto());
+            return;
         }
-        else
+
+        try
         {
-            Console.WriteLine($"\n[Error] {mensaje}");
+            Prestamo prestamo = prestamoService.RegistrarDevolucion(id);
+            Console.WriteLine("\n[Devolución registrada en SQLite]");
+            Console.WriteLine(prestamo.DetalleCompleto());
+        }
+        catch (BibliotecaException ex)
+        {
+            Console.WriteLine($"[Error] {ex.Message}");
         }
     }
 
     static void DeleteLoan()
     {
-        Console.Write("\nIngrese ID Préstamo a eliminar: ");
-        string id = Console.ReadLine();
-        bool eliminado = prestamoService.EliminarPrestamo(id);
-        if (eliminado)
+        long id = LeerId("\nIngrese ID Préstamo a eliminar: ");
+        if (id <= 0)
         {
-            Console.WriteLine($"Préstamo '{id}' eliminado de SQLite.");
+            return;
         }
-        else
+
+        try
         {
-            Console.WriteLine("Préstamo no encontrado.");
+            if (prestamoService.EliminarPrestamo(id))
+            {
+                Console.WriteLine($"Préstamo {id} eliminado de SQLite.");
+            }
+            else
+            {
+                Console.WriteLine("Préstamo no encontrado.");
+            }
+        }
+        catch (BibliotecaException ex)
+        {
+            Console.WriteLine($"[Error] {ex.Message}");
         }
     }
 
     static void SearchBook()
     {
-        Console.Write("\nIngrese término de búsqueda para libro: ");
-        string term = Console.ReadLine();
-        List<Libro> resultados = libroService.BuscarPorTituloOAutor(term);
+        Console.Write("\nIngrese término de búsqueda (título, autor, ISBN o categoría): ");
+        string term = Console.ReadLine() ?? "";
+        List<Libro> resultados = libroService.BuscarPorCriterio(term);
         Console.WriteLine($"Resultados encontrados: {resultados.Count}");
         foreach (Libro l in resultados)
         {
@@ -791,9 +878,9 @@ class Program
 
     static void ReportByBook()
     {
-        Console.Write("\nIngrese ID de Libro: ");
-        string id = Console.ReadLine();
-        Libro l = libroService.BuscarPorIdOIsbn(id);
+        Console.Write("\nIngrese ISBN del libro: ");
+        string isbn = Console.ReadLine() ?? "";
+        Libro? l = libroService.BuscarPorIsbn(isbn);
         if (l != null)
         {
             Console.WriteLine(l.DetalleCompleto());
@@ -827,32 +914,30 @@ class Program
     static void SaveData()
     {
         Console.WriteLine("\n--- PERSISTENCIA SQLITE ---");
-        Console.WriteLine($"Archivo de base de datos: {Biblioteca.Repositories.DbConnectionFactory.DatabasePath}");
+        Console.WriteLine($"Archivo de base de datos: {database.RutaArchivo}");
         Console.WriteLine("Todos los datos se guardan automáticamente en SQLite cada vez que se registra, actualiza o elimina un registro.");
-        Console.WriteLine($"Libros en DB: {libroService.ObtenerTotalLibros()}");
-        Console.WriteLine($"Usuarios en DB: {usuarioService.ObtenerTotalUsuarios()}");
-        Console.WriteLine($"Préstamos en DB: {prestamoService.ObtenerTotalPrestamos()}");
-        Console.WriteLine("¡Datos persistidos con éxito en SQLite!");
+        Console.WriteLine($"Libros en la base de datos: {libroService.ObtenerTotalLibros()} (disponibles: {libroService.ObtenerTotalDisponibles()})");
+        Console.WriteLine($"Usuarios en la base de datos: {usuarioService.ObtenerTotalUsuarios()} (activos: {usuarioService.ObtenerTotalActivos()})");
+        Console.WriteLine($"Préstamos en la base de datos: {prestamoService.ObtenerTotalPrestamos()} (activos: {prestamoService.ObtenerTotalActivos()})");
     }
 
     static void LoadData()
     {
         Console.WriteLine("\n--- RECARGAR DESDE SQLITE ---");
-        Console.WriteLine($"Libros cargados: {libroService.ObtenerTotalLibros()}");
-        Console.WriteLine($"Usuarios cargados: {usuarioService.ObtenerTotalUsuarios()}");
-        Console.WriteLine($"Préstamos cargados: {prestamoService.ObtenerTotalPrestamos()}");
-        Console.WriteLine("¡Datos recargados desde la base de datos SQLite!");
+        Console.WriteLine($"Libros leídos desde SQLite: {libroService.ObtenerTotalLibros()}");
+        Console.WriteLine($"Usuarios leídos desde SQLite: {usuarioService.ObtenerTotalUsuarios()}");
+        Console.WriteLine($"Préstamos leídos desde SQLite: {prestamoService.ObtenerTotalPrestamos()}");
     }
 
     static void ResetData()
     {
         Console.WriteLine("\n--- REINICIAR DATOS EN SQLITE ---");
-        // Clear all data by deleting tables content
-        using var connection = Biblioteca.Repositories.DbConnectionFactory.CreateConnection();
-        connection.Open();
-        var cmd = connection.CreateCommand();
-        cmd.CommandText = "DELETE FROM Prestamos; DELETE FROM Libros; DELETE FROM Usuarios;";
-        cmd.ExecuteNonQuery();
+        using (var connection = database.GetConnection())
+        using (var cmd = connection.CreateCommand())
+        {
+            cmd.CommandText = "DELETE FROM prestamos; DELETE FROM libros; DELETE FROM usuarios;";
+            cmd.ExecuteNonQuery();
+        }
 
         CargarDatosIniciales();
         Console.WriteLine("¡Datos del sistema reiniciados con éxito en SQLite!");

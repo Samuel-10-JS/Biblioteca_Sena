@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using Biblioteca.Exceptions;
 using Biblioteca.Models;
 using Biblioteca.Repositories;
 
@@ -7,187 +9,115 @@ namespace Biblioteca.Services
 {
     public class PrestamoService
     {
-        private readonly IPrestamoRepository prestamoRepository;
-        private readonly ILibroRepository libroRepository;
-        private readonly IUsuarioRepository usuarioRepository;
+        private readonly IPrestamoRepository repositorio;
+        private readonly ILibroRepository libroRepositorio;
+        private readonly IUsuarioRepository usuarioRepositorio;
 
         public PrestamoService(
-            IPrestamoRepository prestamoRepository,
-            ILibroRepository libroRepository,
-            IUsuarioRepository usuarioRepository)
+            IPrestamoRepository repositorio,
+            ILibroRepository libroRepositorio,
+            IUsuarioRepository usuarioRepositorio)
         {
-            this.prestamoRepository = prestamoRepository;
-            this.libroRepository = libroRepository;
-            this.usuarioRepository = usuarioRepository;
+            this.repositorio = repositorio;
+            this.libroRepositorio = libroRepositorio;
+            this.usuarioRepositorio = usuarioRepositorio;
         }
 
-        public bool RegistrarPrestamo(Prestamo prestamo, out string mensaje)
+        public Prestamo RegistrarPrestamo(long libroId, string documentoUsuario, int diasPrestamo)
         {
-            if (prestamo == null)
+            if (diasPrestamo <= 0)
             {
-                mensaje = "Préstamo inválido.";
-                return false;
+                throw new ReglaNegocioException("Los días de préstamo deben ser mayores que cero.");
             }
 
-            if (string.IsNullOrWhiteSpace(prestamo.Id))
-            {
-                mensaje = "El ID del préstamo es obligatorio.";
-                return false;
-            }
+            Libro libro = libroRepositorio.ObtenerPorId(libroId)
+                ?? throw new ReglaNegocioException($"El libro con ID {libroId} no existe.");
 
-            if (prestamoRepository.GetById(prestamo.Id) != null)
-            {
-                mensaje = $"Ya existe un préstamo registrado con el ID '{prestamo.Id}'.";
-                return false;
-            }
-
-            Libro libro = libroRepository.GetById(prestamo.LibroPrestado.Id);
-            if (libro == null)
-            {
-                mensaje = $"El libro '{prestamo.LibroPrestado.Id}' no existe en la base de datos.";
-                return false;
-            }
-
-            Usuario usuario = usuarioRepository.GetByDocumento(prestamo.UsuarioPrestamo.Documento);
-            if (usuario == null)
-            {
-                mensaje = $"El usuario '{prestamo.UsuarioPrestamo.Documento}' no existe en la base de datos.";
-                return false;
-            }
+            Usuario usuario = usuarioRepositorio.ObtenerPorDocumento(documentoUsuario)
+                ?? throw new ReglaNegocioException($"El usuario con documento '{documentoUsuario}' no existe.");
 
             if (!libro.Disponible)
             {
-                mensaje = $"El libro '{libro.Titulo}' no está disponible: ya tiene un préstamo activo.";
-                return false;
+                throw new LibroNoDisponibleException($"El libro '{libro.Titulo}' no está disponible: tiene un préstamo activo.");
             }
 
             if (!usuario.Activo)
             {
-                mensaje = $"El usuario '{usuario.Nombre}' está inactivo y no puede recibir préstamos.";
-                return false;
+                throw new ReglaNegocioException($"El usuario '{usuario.Nombre}' está inactivo y no puede recibir préstamos.");
             }
 
-            prestamo.LibroPrestado = libro;
-            prestamo.UsuarioPrestamo = usuario;
-            libro.Disponible = false;
-            libroRepository.Update(libro);
-            prestamoRepository.Add(prestamo);
-            mensaje = $"Préstamo '{prestamo.Id}' registrado en SQLite.";
-            return true;
+            var prestamo = new Prestamo(libro, usuario, DateTime.Now, diasPrestamo);
+            repositorio.Crear(prestamo);
+            return prestamo;
         }
 
-        public bool RegistrarDevolucion(string id, out string mensaje)
+        public Prestamo RegistrarDevolucion(long id)
         {
-            Prestamo prestamo = prestamoRepository.GetById(id);
-            if (prestamo == null)
-            {
-                mensaje = $"El préstamo '{id}' no existe.";
-                return false;
-            }
+            Prestamo prestamo = repositorio.ObtenerPorId(id)
+                ?? throw new ReglaNegocioException($"El préstamo con ID {id} no existe.");
 
             if (prestamo.Estado == EstadoPrestamo.Devuelto)
             {
-                mensaje = $"El préstamo '{id}' ya fue devuelto el {prestamo.FechaDevolucion:yyyy-MM-dd}.";
-                return false;
+                throw new ReglaNegocioException($"El préstamo {id} ya fue devuelto el {prestamo.FechaDevolucion:yyyy-MM-dd}.");
             }
 
-            prestamo.FechaDevolucion = DateTime.Now;
-            prestamo.Estado = EstadoPrestamo.Devuelto;
-            prestamoRepository.Update(prestamo);
-
-            Libro libro = libroRepository.GetById(prestamo.LibroPrestado.Id);
-            if (libro != null)
-            {
-                libro.Disponible = true;
-                libroRepository.Update(libro);
-            }
-
-            mensaje = $"Devolución del préstamo '{id}' registrada en SQLite.";
-            return true;
+            repositorio.RegistrarDevolucion(id, DateTime.Now);
+            return repositorio.ObtenerPorId(id)!;
         }
 
-        public bool EliminarPrestamo(string id)
+        public bool EliminarPrestamo(long id)
         {
-            Prestamo prestamo = prestamoRepository.GetById(id);
-            if (prestamo == null)
+            if (repositorio.ObtenerPorId(id) == null)
             {
-                return false;
+                throw new ReglaNegocioException($"El préstamo con ID {id} no existe.");
             }
 
-            if (prestamo.Estado == EstadoPrestamo.Activo)
-            {
-                Libro libro = libroRepository.GetById(prestamo.LibroPrestado.Id);
-                if (libro != null)
-                {
-                    libro.Disponible = true;
-                    libroRepository.Update(libro);
-                }
-            }
-
-            return prestamoRepository.Delete(id);
+            return repositorio.Eliminar(id);
         }
 
-        public List<Prestamo> ObtenerTodos()
+        public IReadOnlyList<Prestamo> ObtenerTodos()
         {
-            return prestamoRepository.GetAll();
+            return repositorio.ObtenerTodos();
         }
 
-        public Prestamo BuscarPorId(string id)
+        public Prestamo? BuscarPorId(long id)
         {
-            return prestamoRepository.GetById(id);
+            return repositorio.ObtenerPorId(id);
         }
 
         public List<Prestamo> BuscarPorEstado(EstadoPrestamo estado)
         {
-            var resultados = new List<Prestamo>();
-            foreach (Prestamo prestamo in prestamoRepository.GetAll())
-            {
-                if (prestamo.Estado == estado)
-                {
-                    resultados.Add(prestamo);
-                }
-            }
-            return resultados;
+            return repositorio.ObtenerTodos().Where(p => p.Estado == estado).ToList();
         }
 
         public List<Prestamo> ObtenerActivos()
         {
-            return prestamoRepository.GetActivos();
+            return BuscarPorEstado(EstadoPrestamo.Activo);
         }
 
         public List<Prestamo> ObtenerDevueltos()
         {
-            return prestamoRepository.GetDevueltos();
+            return BuscarPorEstado(EstadoPrestamo.Devuelto);
         }
 
         public List<Prestamo> ObtenerVencidos()
         {
-            return prestamoRepository.GetVencidos();
+            return repositorio.ObtenerTodos().Where(p => p.EstaVencido()).ToList();
         }
 
         public List<Prestamo> OrdenarPorFecha()
         {
-            var prestamos = prestamoRepository.GetAll();
-            prestamos.Sort((a, b) => a.FechaPrestamo.CompareTo(b.FechaPrestamo));
-            return prestamos;
-        }
-
-        public void UpdatePrestamo(Prestamo prestamo)
-        {
-            if (prestamo != null)
-            {
-                prestamoRepository.Update(prestamo);
-            }
+            return repositorio.ObtenerTodos().OrderBy(p => p.FechaPrestamo).ToList();
         }
 
         public int ObtenerTotalPrestamos()
         {
-            return prestamoRepository.Count();
+            return repositorio.Contar();
         }
 
         public int ObtenerTotalActivos()
         {
-            return ObtenerActivos().Count;
+            return repositorio.ContarActivos();
         }
 
         public int ObtenerTotalDevueltos()
@@ -202,7 +132,13 @@ namespace Biblioteca.Services
 
         public double ObtenerPromedioDiasPrestamo()
         {
-            return prestamoRepository.ObtenerPromedioDiasPrestamo();
+            var prestamos = repositorio.ObtenerTodos();
+            if (prestamos.Count == 0)
+            {
+                return 0.0;
+            }
+
+            return prestamos.Average(p => p.DiasTranscurridos());
         }
     }
 }
