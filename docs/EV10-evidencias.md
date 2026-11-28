@@ -1,62 +1,84 @@
 # EV10 - Evidencia de persistencia con SQLite
 
-Verificación ejecutada sobre la capa de persistencia del proyecto (misma lógica que usan los menús de la aplicación:
-`DatabaseInitializer`, repositorios y servicios). Cada paso abre una conexión nueva a SQLite, y el segundo bloque se
-ejecuta en **un proceso distinto** al primero para comprobar que los datos sobreviven al cierre de la aplicación.
+Verificación ejecutada sobre la capa de persistencia del proyecto: `Database.Initialize()`, los tres repositorios y los
+servicios con sus transacciones. Cada comprobación abre y cierra su propia conexión a SQLite, y el segundo bloque se
+ejecuta en **un proceso distinto** al primero para demostrar que los datos sobreviven al reinicio de la aplicación.
 
-Base de datos usada durante la prueba (aislada de la del estudiante mediante `BIBLIOTECA_DB_PATH`):
+Base de datos usada en la prueba (separada de la del estudiante, inyectando la ruta por el constructor de `Database`):
 
 ```
-BIBLIOTECA_DB_PATH=<carpeta-de-prueba>/biblioteca.db
+DB_PATH=<carpeta-de-prueba>/biblioteca.db
 ```
 
-## Proceso 1 - registro de datos
+## Proceso 1 - registro de datos y validaciones
 
 ```
 DB_PATH=<carpeta-de-prueba>/biblioteca.db (modo write)
-OK   registrar préstamo P001 -> Préstamo 'P001' registrado en SQLite.
-OK   el libro L001 queda marcado como no disponible
-OK   rechaza ID duplicado -> Ya existe un préstamo registrado con el ID 'P001'.
-OK   rechaza libro inexistente -> El libro 'ZZZ' no existe en la base de datos.
-OK   rechaza usuario inexistente -> El usuario '000' no existe en la base de datos.
+OK    INSERT devuelve el id autogenerado (id=1)
+OK    préstamo registrado con id generado (id=1)
+OK    el libro queda no disponible al prestarlo
+OK    rechaza ISBN duplicado -> Ya existe un libro registrado con el ISBN '978-84-415-4285-4'.
+OK    rechaza usuario inactivo -> El usuario 'Carlos Ruiz' está inactivo y no puede recibir préstamos.
+OK    rechaza libro no disponible -> El libro 'C# Avanzado' no está disponible: tiene un préstamo activo.
+OK    valida datos en el servicio -> El ISBN del libro es obligatorio.
+OK    la transacción hace rollback: el libro sigue disponible
 RESULTADO: todas las verificaciones pasaron
 ```
 
-## Proceso 2 - lectura desde la base de datos ya creada
+## Proceso 2 - lectura desde la base ya creada
 
 ```
 DB_PATH=<carpeta-de-prueba>/biblioteca.db (modo check)
-OK   el préstamo P001 sobrevive al reinicio del proceso
-OK   el préstamo trae el libro real desde SQLite (Titulo='C# Avanzado')
-OK   el préstamo trae el usuario real desde SQLite (Nombre='Ana Pérez')
-OK   la disponibilidad del libro persistió como no disponible
-OK   registrar devolución -> Devolución del préstamo 'P001' registrada en SQLite.
-OK   el estado Devuelto persiste en SQLite
-OK   el libro vuelve a estar disponible tras la devolución
-OK   no permite borrar un libro con préstamos asociados (FK activas)
-KPIs: libros=2 usuarios=2 prestamos=1 activos=0 devueltos=1 vencidos=0
+OK    el préstamo sobrevive al reinicio del proceso
+OK    recupera el libro real con JOIN (Titulo='C# Avanzado')
+OK    recupera el usuario real con JOIN (Nombre='Ana Pérez')
+OK    la disponibilidad del libro persiste
+OK    la devolución cambia el estado a Devuelto
+OK    el libro vuelve a estar disponible
+OK    el estado Devuelto persiste tras releer
+OK    la disponibilidad persiste tras releer
+OK    las claves foráneas impiden borrar un libro con préstamos
+KPIs (ExecuteScalar): libros=2 usuarios=2 prestamos=1 activos=0 vencidos=0
 RESULTADO: todas las verificaciones pasaron
 ```
 
 ## Qué demuestra cada punto
 
-| Verificación | Concepto evaluado |
+| Verificación | Criterio evaluado |
 | --- | --- |
-| El préstamo P001 existe en el segundo proceso | Persistencia real en disco, no en memoria |
-| El préstamo muestra el título y el usuario reales | Relaciones recuperadas con `JOIN` entre las tres tablas |
-| La disponibilidad del libro se conserva | El estado del dominio se persiste junto con los datos |
-| El estado `Devuelto` se conserva | Actualizaciones (`UPDATE`) persistentes |
-| No se puede borrar un libro con préstamos | Integridad referencial (`PRAGMA foreign_keys = ON`) |
-| Se rechazan IDs duplicados, libros y usuarios inexistentes | Validaciones de negocio en `PrestamoService` |
+| `INSERT ... RETURNING id` devuelve el id | Identificadores autogenerados y `ExecuteScalar()` |
+| El préstamo existe en el segundo proceso | Persistencia efectiva entre ejecuciones |
+| El préstamo muestra título y usuario reales | Relaciones resueltas con `JOIN` entre las tres tablas |
+| La disponibilidad del libro se conserva | Estado del dominio persistido |
+| El estado `Devuelto` persiste | `UPDATE` persistente en devoluciones |
+| Falla la inserción y el libro sigue disponible | Transacción con `Rollback()` en préstamos |
+| No se puede borrar un libro con préstamos | Integridad referencial (`ForeignKeys = true`) |
+| Se rechazan ISBN duplicado, usuario inactivo y libro prestado | Excepciones de negocio y `SqliteException` código 19 |
+| Conteos y KPIs | `ExecuteScalar()` para totales y activos |
 
-## Prueba manual en la aplicación
+## Prueba manual en la consola
 
 ```bash
 dotnet run --project Biblioteca
 ```
 
-1. `1 -> 1` registrar un libro (por ejemplo `L010`, `Patrones de diseño`, `Erich Gamma`, `1994`, `Ingeniería`).
-2. `8 -> N` salir y volver a ejecutar. `1 -> 2` muestra el libro registrado: se cargó desde SQLite.
-3. `5 -> 1` muestra la ruta del archivo `.db` y el conteo de registros por tabla.
-4. `3 -> 1` crear el préstamo `P100` del libro `L010` al documento `10203040`; el libro queda `Disponible: False`.
-5. Reiniciar la aplicación, `3 -> 4` registrar la devolución de `P100`; el libro vuelve a estar disponible.
+1. `1 → 1` registra un libro (por ejemplo ISBN `978-84-376-0494-7`, `Patrones de diseño`, `Erich Gamma`, `1994`,
+   `Ingeniería`).
+2. `8 → N` para salir y vuelve a ejecutar la aplicación.
+3. `1 → 2` lista los libros: el registrado sigue presente porque se cargó desde SQLite.
+4. `5 → 1` muestra la ruta del archivo `.db` y la cantidad de libros, usuarios y préstamos guardados.
+5. `3 → 1` crea un préstamo con el ID del libro y el documento `10203040`; el libro queda `Disponible: False`.
+6. Reinicia, `3 → 4` registra la devolución; el libro vuelve a estar disponible.
+7. `4 → 4` muestra los KPIs calculados con `ExecuteScalar()` sobre la base de datos.
+
+## Inspección del archivo de la base de datos
+
+Con `sqlite3`:
+
+```bash
+sqlite3 "%LOCALAPPDATA%\Biblioteca_Sena\biblioteca.db" ".tables"
+sqlite3 "%LOCALAPPDATA%\Biblioteca_Sena\biblioteca.db" "select id, isbn, titulo, disponible from libros;"
+sqlite3 "%LOCALAPPDATA%\Biblioteca_Sena\biblioteca.db" "select id, libro_id, usuario_id, estado from prestamos;"
+```
+
+O abriendo el mismo archivo con **DB Browser for SQLite** y revisando las pestañas *Database Structure* y *Browse Data*.
