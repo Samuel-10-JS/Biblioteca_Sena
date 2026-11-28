@@ -22,4 +22,11 @@ namespace Biblioteca.Exceptions
         {
         }
     }
+
+    public class LibroNoDisponibleException : BibliotecaException
+    {
+        public LibroNoDisponibleException(string mensaje) : base(mensaje)
+        {
+        }
+    }
 }
