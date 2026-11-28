@@ -19,7 +19,7 @@ class Program
         DatabaseInitializer.Initialize();
 
         var libroRepository = new LibroRepository(database);
-        var usuarioRepository = new UsuarioRepository();
+        var usuarioRepository = new UsuarioRepository(database);
         var prestamoRepository = new PrestamoRepository();
 
         libroService = new LibroService(libroRepository);
@@ -48,8 +48,8 @@ class Program
         {
             Usuario u1 = new Usuario("10203040", "Ana Pérez", "ana@mail.com", "3001234567");
             Usuario u2 = new Usuario("50607080", "Carlos Ruiz", "carlos@mail.com", "3107654321") { Activo = false };
-            usuarioService.AgregarUsuario(u1);
-            usuarioService.AgregarUsuario(u2);
+            usuarioService.CrearUsuario(u1);
+            usuarioService.CrearUsuario(u2);
         }
 
         if (prestamoService.ObtenerTotalPrestamos() == 0)
@@ -302,7 +302,7 @@ class Program
         Console.WriteLine("=== PRUEBA DE OBJETOS Y MODELOS ===\n");
 
         IReadOnlyList<Libro> libros = libroService.ObtenerTodos();
-        List<Usuario> usuarios = usuarioService.ObtenerTodos();
+        IReadOnlyList<Usuario> usuarios = usuarioService.ObtenerTodos();
         List<Prestamo> prestamos = prestamoService.ObtenerTodos();
 
         Console.WriteLine("--- RESÚMENES DESDE SERVICIOS ---");
@@ -574,7 +574,7 @@ class Program
         string n = Console.ReadLine();
 
         Usuario nuevo = new Usuario(d, n, $"{n}@mail.com", "3000000000");
-        usuarioService.AgregarUsuario(nuevo);
+        usuarioService.CrearUsuario(nuevo);
 
         Console.WriteLine("\n[Usuario Registrado en SQLite]");
         Console.WriteLine(nuevo.DetalleCompleto());
@@ -584,7 +584,7 @@ class Program
     static void ListUsers()
     {
         Console.WriteLine("\n--- TODOS LOS USUARIOS ---");
-        List<Usuario> lista = usuarioService.ObtenerTodos();
+        IReadOnlyList<Usuario> lista = usuarioService.ObtenerTodos();
         foreach (Usuario u in lista)
         {
             Console.WriteLine(u.DetalleCompleto());
@@ -615,7 +615,7 @@ class Program
         {
             Console.Write("Ingrese nuevo nombre: ");
             u.Nombre = Console.ReadLine();
-            usuarioService.UpdateUsuario(u);
+            usuarioService.ActualizarUsuario(u);
             Console.WriteLine("Usuario actualizado:");
             Console.WriteLine(u.DetalleCompleto());
         }
