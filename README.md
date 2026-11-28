@@ -1,138 +1,219 @@
 # Sistema de Biblioteca - Proyecto de Consola en C# (EV10)
 
-Proyecto de consola desarrollado en C# (.NET) para el Sistema de Biblioteca, aplicando POO, colecciones, capa de
-servicios, **persistencia en base de datos SQLite con el patrón Repository** y Git Flow.
+Sistema de Biblioteca en consola desarrollado con C# sobre .NET 10. Aplica POO, capa de servicios, **persistencia en
+SQLite mediante ADO.NET (`Microsoft.Data.Sqlite`) con patrón repositorio**, transacciones y manejo de excepciones de
+acceso a datos, integrando todo con Git Flow.
 
-## EV10 - Persistencia con SQLite y patrón Repository
+## EV10 - Persistencia de datos con SQLite y patrón repositorio
 
-La EV10 incorpora almacenamiento persistente: los datos dejan de vivir en memoria y se guardan en una base de datos
-SQLite, de modo que la información sigue existiendo cuando se cierra y se vuelve a abrir la aplicación.
+El almacenamiento en `List<T>` fue reemplazado por una base de datos SQLite, de modo que los libros, usuarios y
+préstamos se conservan entre ejecuciones de la aplicación.
 
-### Arquitectura por capas
+### Estructura del proyecto
 
 ```
 Biblioteca/
-├── Models/            Libro, Usuario, Prestamo, EstadoPrestamo (entidades del dominio)
-├── Repositories/      Acceso a datos: interfaces + implementaciones sobre SQLite
-│   ├── DbConnectionFactory.cs      Conexión única configurada (ruta + claves foráneas)
-│   ├── DatabaseInitializer.cs      Creación del esquema (DDL)
-│   ├── ILibroRepository.cs         Contrato del repositorio de libros
-│   ├── LibroRepository.cs          CRUD + consultas con parámetros
-│   ├── IUsuarioRepository.cs
-│   ├── UsuarioRepository.cs
-│   ├── IPrestamoRepository.cs
-│   └── PrestamoRepository.cs       CRUD + consultas con JOIN a libros y usuarios
-├── Services/          Reglas de negocio sobre los repositorios (Libro, Usuario, Prestamo)
-└── Program.cs         Menú de consola (interfaz de usuario)
+├── Data/
+│   └── Database.cs              Conexión (SqliteConnectionStringBuilder) e Initialize() con el esquema
+├── Models/                      Entidades del dominio
+│   ├── Libro.cs                 Id, Isbn, Titulo, Autor, Anio, Categoria, Disponible
+│   ├── Usuario.cs               Id, Documento, Nombre, Email, Telefono, Activo
+│   ├── Prestamo.cs              Id, LibroId, UsuarioId, fechas, Estado + navegación
+│   └── EstadoPrestamo.cs
+├── Repositories/                Acceso a datos (interfaces + implementaciones SQLite)
+│   ├── ILibroRepository.cs / LibroRepository.cs
+│   ├── IUsuarioRepository.cs / UsuarioRepository.cs
+│   └── IPrestamoRepository.cs / PrestamoRepository.cs
+├── Services/                    Reglas de negocio y KPIs sobre los repositorios
+│   ├── LibroService.cs
+│   ├── UsuarioService.cs
+│   └── PrestamoService.cs
+├── Exceptions/
+│   └── ExcepcionesBiblioteca.cs DatoDuplicadoException, ReglaNegocioException, LibroNoDisponibleException
+└── Program.cs                   Menú de consola
 ```
 
-Los servicios dependen de **interfaces** (`ILibroRepository`, `IUsuarioRepository`, `IPrestamoRepository`), no de las
-clases concretas, por lo que la persistencia se puede cambiar sin tocar el menú ni las reglas de negocio.
+Responsabilidad de cada capa:
+
+- **Data**: cadena de conexión (`DataSource`, `Mode = ReadWriteCreate`, `ForeignKeys = true`) e inicialización del esquema.
+- **Models**: entidades del dominio, sin conocimiento de la base de datos.
+- **Repositories**: SQL parametrizado, mapeo de filas a objetos y transacciones.
+- **Services**: validaciones de negocio, búsquedas, ordenaciones y KPIs.
 
 ### Esquema de la base de datos
 
+`Database.Initialize()` crea las tablas con `CREATE TABLE IF NOT EXISTS`, `PRIMARY KEY`, `NOT NULL`, restricciones
+`CHECK`, claves foráneas y el modificador `STRICT`:
+
 ```sql
-CREATE TABLE Libros (
-    Id TEXT PRIMARY KEY,
-    Titulo TEXT NOT NULL,
-    Autor TEXT NOT NULL,
-    Anio INTEGER NOT NULL,
-    Categoria TEXT NOT NULL,
-    Disponible INTEGER NOT NULL DEFAULT 1
-);
+CREATE TABLE IF NOT EXISTS libros (
+    id INTEGER PRIMARY KEY,
+    isbn TEXT NOT NULL UNIQUE,
+    titulo TEXT NOT NULL CHECK(length(trim(titulo)) > 0),
+    autor TEXT NOT NULL CHECK(length(trim(autor)) > 0),
+    anio INTEGER NOT NULL CHECK(anio > 0),
+    categoria TEXT NOT NULL DEFAULT '',
+    disponible INTEGER NOT NULL DEFAULT 1 CHECK(disponible IN (0, 1))
+) STRICT;
 
-CREATE TABLE Usuarios (
-    Documento TEXT PRIMARY KEY,
-    Nombre TEXT NOT NULL,
-    Email TEXT NOT NULL,
-    Telefono TEXT NOT NULL,
-    Activo INTEGER NOT NULL DEFAULT 1
-);
+CREATE TABLE IF NOT EXISTS usuarios (
+    id INTEGER PRIMARY KEY,
+    documento TEXT NOT NULL UNIQUE CHECK(length(trim(documento)) > 0),
+    nombre TEXT NOT NULL CHECK(length(trim(nombre)) > 0),
+    email TEXT NOT NULL DEFAULT '',
+    telefono TEXT NOT NULL DEFAULT '',
+    activo INTEGER NOT NULL DEFAULT 1 CHECK(activo IN (0, 1))
+) STRICT;
 
-CREATE TABLE Prestamos (
-    Id TEXT PRIMARY KEY,
-    LibroId TEXT NOT NULL,
-    UsuarioDocumento TEXT NOT NULL,
-    FechaPrestamo TEXT NOT NULL,
-    FechaDevolucion TEXT,
-    Estado TEXT NOT NULL DEFAULT 'Activo',
-    FOREIGN KEY (LibroId) REFERENCES Libros(Id),
-    FOREIGN KEY (UsuarioDocumento) REFERENCES Usuarios(Documento)
-);
+CREATE TABLE IF NOT EXISTS prestamos (
+    id INTEGER PRIMARY KEY,
+    libro_id INTEGER NOT NULL,
+    usuario_id INTEGER NOT NULL,
+    fecha_prestamo TEXT NOT NULL,
+    fecha_limite TEXT NOT NULL,
+    fecha_devolucion TEXT,
+    estado TEXT NOT NULL DEFAULT 'Activo' CHECK(estado IN ('Activo', 'Devuelto', 'Vencido')),
+    FOREIGN KEY (libro_id) REFERENCES libros(id),
+    FOREIGN KEY (usuario_id) REFERENCES usuarios(id)
+) STRICT;
 ```
 
-Detalles de implementación relevantes:
+Convenciones: booleanos como `INTEGER` (0/1), fechas como `TEXT` en ISO 8601 (`yyyy-MM-ddTHH:mm:ss`) y el enum
+`EstadoPrestamo` como `TEXT`. Además del esquema mínimo de la actividad se conservan `categoria`, `email` y `telefono`,
+propiedades que el modelo ya tenía en las actividades anteriores.
 
-- Todas las consultas usan **parámetros** (`@id`, `@titulo`, ...) para evitar inyección SQL.
-- La conexión activa **claves foráneas** (`PRAGMA foreign_keys`), de modo que no se puede crear un préstamo de un
-  libro o usuario inexistente, ni borrar un libro que tenga préstamos.
-- Al registrar un préstamo el libro pasa a `Disponible = 0`; al registrar la devolución (o eliminar un préstamo
-  activo) vuelve a `Disponible = 1`. La regla vive en `PrestamoService`.
-- La ruta de la base de datos es estable (no depende de la carpeta desde donde se ejecute):
-  `%LOCALAPPDATA%\Biblioteca_Sena\biblioteca.db` en Windows. Se puede sobreescribir con la variable de entorno
-  `BIBLIOTECA_DB_PATH` (útil para pruebas con una base limpia).
+La base se guarda en `%LOCALAPPDATA%\Biblioteca_Sena\biblioteca.db` (Windows), es decir, en el directorio local de
+datos del usuario. La ruta se muestra al iniciar la aplicación y en el menú de persistencia.
 
-### Requisitos
+### Patrón repositorio
 
-- SDK de .NET 10 (`dotnet --version`).
-- El paquete `Microsoft.Data.Sqlite` ya está referenciado en `Biblioteca.csproj` y se restaura con `dotnet build`.
+Cada entidad tiene un contrato propio y una implementación SQLite que recibe la instancia de `Database` por el
+constructor:
+
+```csharp
+public interface ILibroRepository
+{
+    long Crear(Libro libro);
+    IReadOnlyList<Libro> ObtenerTodos();
+    Libro? ObtenerPorId(long id);
+    bool Actualizar(Libro libro);
+    bool Eliminar(long id);
+    int Contar();
+    int ContarDisponibles();
+}
+```
+
+Detalles de implementación:
+
+- Solo consultas **parametrizadas** (`Parameters.AddWithValue`); ningún valor se concatena al SQL.
+- `ExecuteNonQuery()` para INSERT, UPDATE y DELETE, `ExecuteReader()` para consultas y `ExecuteScalar()` para conteos y
+  para recuperar el identificador generado con `RETURNING id`.
+- Conexiones, comandos y lectores liberados con `using`.
+- Mapeo de filas a objetos en métodos privados (`MapearLibro`, `MapearUsuario`, `MapearPrestamo`).
+- Los préstamos se leen con `INNER JOIN` a `libros` y `usuarios`, así que el detalle muestra el título, el autor y el
+  nombre reales.
+- Al menos dos KPIs se resuelven con `ExecuteScalar()`: total de libros (`Contar`) y préstamos activos
+  (`ContarActivos`), además de libros disponibles y usuarios activos.
+
+### Transacciones
+
+Registrar un préstamo inserta en `prestamos` y marca el libro como no disponible en una sola transacción; la devolución
+actualiza el préstamo y libera el libro de la misma forma. Si algo falla se hace `Rollback()` y no queda ningún cambio a
+medias:
+
+```csharp
+using var connection = database.GetConnection();
+using var transaction = connection.BeginTransaction();
+try
+{
+    // 1. INSERT INTO prestamos ... RETURNING id   (command.Transaction = transaction)
+    // 2. UPDATE libros SET disponible = 0 WHERE id = @libroId
+    transaction.Commit();
+}
+catch
+{
+    transaction.Rollback();
+    throw;
+}
+```
+
+Eliminar un préstamo activo también libera el libro dentro de la misma transacción (`PrestamoRepository.Eliminar`).
+
+### Manejo de excepciones
+
+- `SqliteException` con filtro por código (`when (ex.SqliteErrorCode == 19)`) se convierte en
+  `DatoDuplicadoException` con un mensaje entendible para ISBN o documento duplicado.
+- Los servicios validan los datos antes de llegar a la base y lanzan `ReglaNegocioException` o
+  `LibroNoDisponibleException` (libro prestado, usuario inactivo, datos vacíos, días inválidos).
+- El menú captura `BibliotecaException` y muestra el mensaje, y `Main` captura `SqliteException` para que un fallo de
+  acceso a datos no cierre la aplicación sin explicación.
 
 ### Cómo ejecutar
 
 ```bash
+dotnet build
 dotnet run --project Biblioteca
 ```
 
 Menú principal:
 
 ```
-1. Libros          (CRUD persistente)
-2. Usuarios        (CRUD persistente)
-3. Préstamos       (crear, listar, detalle, devolución, eliminar)
-4. Búsquedas y reportes (búsquedas, vencidos, KPIs calculados desde SQLite)
-5. Persistencia SQLite  (verificar datos guardados, recargar, reiniciar datos)
+1. Libros                (registrar, listar, detalle, actualizar, eliminar)
+2. Usuarios              (registrar, listar, detalle, actualizar, eliminar)
+3. Préstamos             (crear, listar, detalle, devolución, eliminar)
+4. Búsquedas y reportes  (búsquedas, vencidos, KPIs)
+5. Persistencia SQLite   (verificar datos guardados, recargar, reiniciar datos)
 6. Probar Objetos y Modelos
 7. Comparación Array vs List
 8. Salir
 ```
 
-### Cómo comprobar que la persistencia funciona
+En el primer arranque, si la base está vacía, se cargan datos de ejemplo (2 libros, 2 usuarios y 1 préstamo).
 
-1. Ejecuta la aplicación y registra un libro nuevo (`1 → 1`, por ejemplo `L010`, `Patrones de diseño`, `Erich Gamma`,
-   `1994`, `Ingeniería`).
-2. Sal de la aplicación (`8 → S` para guardar y salir, o `8 → N`).
-3. Vuelve a ejecutarla. Entra a `1 → 2` (listar libros): el libro `L010` sigue ahí, porque se leyó desde SQLite.
-4. Con `5 → 1` la aplicación muestra la ruta del archivo `.db` y cuántos registros hay en cada tabla.
-5. Préstamos: crea `P100` con el libro `L010` y el documento `10203040` (`3 → 1`). El libro queda `Disponible: False`.
-   Intenta prestar el mismo libro a otro usuario: la aplicación lo rechaza porque ya está prestado.
-6. Reinicia la aplicación, entra a `3 → 2` (préstamos activos) y registra la devolución (`3 → 4`, ID `P100`). El
-   libro vuelve a estar disponible y ambos cambios quedan guardados.
-7. `5 → 3` reinicia los datos de las tres tablas y vuelve a cargar los datos iniciales.
+### Cómo comprobar la persistencia
 
-La evidencia de una ejecución de verificación sobre la capa de persistencia está en
-[docs/EV10-evidencias.md](docs/EV10-evidencias.md).
+1. `1 → 1` registra un libro nuevo (ISBN, título, autor, año, categoría).
+2. `8 → N` sale y `dotnet run --project Biblioteca` vuelve a iniciar.
+3. `1 → 2` lista los libros: el nuevo sigue ahí porque se leyó desde SQLite.
+4. `5 → 1` muestra la ruta del archivo `.db` y el conteo de registros por tabla.
+5. `3 → 1` crea un préstamo indicando el ID del libro y el documento del usuario; el libro pasa a `Disponible: False`.
+6. Reinicia, `3 → 4` registra la devolución; el libro vuelve a `Disponible: True`.
+7. Para inspeccionar las tablas: abre el `.db` con DB Browser for SQLite o ejecuta
+   `sqlite3 "%LOCALAPPDATA%\Biblioteca_Sena\biblioteca.db" "select * from prestamos;"`.
 
-### Git Flow aplicado
+La evidencia completa de la verificación está en [docs/EV10-evidencias.md](docs/EV10-evidencias.md).
 
-- `master`: rama estable de entrega (recibe merges desde `develop`).
-- `develop`: rama de integración.
-- `feature/*`: una rama por módulo o incremento, con commits descriptivos y merge vía `--no-ff` a `develop`.
+### Git Flow
 
-Ramas usadas en la EV10:
+Ramas de la actividad, todas creadas desde `develop` y fusionadas con `git merge --no-ff`:
 
-| Rama | Propósito |
+| Rama | Contenido |
 | --- | --- |
-| `feature/persistence-repository` | Conexión SQLite, esquema, repositorios, servicios desacoplados, menú de persistencia y correcciones de la capa (ruta estable de la base, claves foráneas, relaciones de préstamo y disponibilidad del libro) |
+| `feature/sqlite-setup` | Paquete `Microsoft.Data.Sqlite` 10.0.* y clase `Database` con la conexión |
+| `feature/database-schema` | `Initialize()` con el esquema `STRICT`, restricciones y claves foráneas |
+| `feature/libro-repository` | Modelo `Libro`, `ILibroRepository`, `LibroRepository` y `LibroService` |
+| `feature/usuario-repository` | Modelo `Usuario`, `IUsuarioRepository`, `UsuarioRepository` y `UsuarioService` |
+| `feature/prestamo-repository` | Modelo `Prestamo`, `IPrestamoRepository`, `PrestamoRepository` y `PrestamoService` |
+| `feature/services-refactor` | Servicios y menú sobre repositorios, KPIs, excepciones y menú de persistencia |
+| `feature/prestamo-transactions` | Transacciones en préstamos, devoluciones y eliminación |
+| `feature/persistence-evidence` | Documentación y evidencia de persistencia |
+| `release/1.1.0` | Integración final en `master` (main) y `develop`, etiquetada `v1.1.0` |
 
-Secuencia:
+Flujo aplicado:
 
 ```bash
 git checkout develop
-git checkout -b feature/persistence-repository
+git checkout -b feature/<nombre>
 # ... commits ...
 git checkout develop
-git merge --no-ff feature/persistence-repository
+git merge --no-ff feature/<nombre>
+
+git checkout -b release/1.1.0 develop
 git checkout master
-git merge --no-ff develop
-git push origin develop master feature/persistence-repository
+git merge --no-ff release/1.1.0
+git checkout develop
+git merge --no-ff release/1.1.0
+git tag -a v1.1.0 -m "EV10 - Persistencia con SQLite"
 ```
+
+`.gitignore` excluye `bin/`, `obj/` y los archivos `*.db` (base de datos generada en tiempo de ejecución).
