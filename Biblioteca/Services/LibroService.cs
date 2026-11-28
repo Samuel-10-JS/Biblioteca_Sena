@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Biblioteca.Exceptions;
 using Biblioteca.Models;
 using Biblioteca.Repositories;
 
@@ -8,101 +9,140 @@ namespace Biblioteca.Services
 {
     public class LibroService
     {
-        private readonly ILibroRepository libroRepository;
+        private readonly ILibroRepository repositorio;
 
-        public LibroService(ILibroRepository libroRepository)
+        public LibroService(ILibroRepository repositorio)
         {
-            this.libroRepository = libroRepository;
+            this.repositorio = repositorio;
         }
 
-        public void AgregarLibro(Libro libro)
+        public Libro CrearLibro(Libro libro)
         {
-            if (libro != null)
+            Validar(libro);
+            if (repositorio.ObtenerPorIsbn(libro.Isbn) != null)
             {
-                libroRepository.Add(libro);
+                throw new DatoDuplicadoException($"Ya existe un libro registrado con el ISBN '{libro.Isbn}'.");
             }
+
+            repositorio.Crear(libro);
+            return libro;
         }
 
-        public bool EliminarLibro(string id)
+        public bool ActualizarLibro(Libro libro)
         {
-            Libro libro = BuscarPorIdOIsbn(id);
-            if (libro != null && libro.Disponible)
+            Validar(libro);
+            return repositorio.Actualizar(libro);
+        }
+
+        public bool EliminarLibro(long id)
+        {
+            Libro? libro = repositorio.ObtenerPorId(id);
+            if (libro == null)
             {
-                return libroRepository.Delete(id);
+                throw new ReglaNegocioException($"El libro con ID {id} no existe.");
             }
-            return false;
-        }
 
-        public List<Libro> ObtenerTodos()
-        {
-            return libroRepository.GetAll();
-        }
-
-        public Libro BuscarPorIdOIsbn(string id)
-        {
-            return libroRepository.GetById(id);
-        }
-
-        public List<Libro> BuscarPorTituloOAutor(string criterio)
-        {
-            List<Libro> resultados = new List<Libro>();
-            foreach (Libro l in libroRepository.GetAll())
+            if (!libro.Disponible)
             {
-                if (l.Titulo.Contains(criterio, StringComparison.OrdinalIgnoreCase) ||
-                    l.Autor.Contains(criterio, StringComparison.OrdinalIgnoreCase) ||
-                    l.Categoria.Contains(criterio, StringComparison.OrdinalIgnoreCase))
-                {
-                    resultados.Add(l);
-                }
+                throw new ReglaNegocioException($"El libro '{libro.Titulo}' está prestado y no se puede eliminar.");
             }
-            return resultados;
+
+            return repositorio.Eliminar(id);
+        }
+
+        public IReadOnlyList<Libro> ObtenerTodos()
+        {
+            return repositorio.ObtenerTodos();
+        }
+
+        public Libro? BuscarPorId(long id)
+        {
+            return repositorio.ObtenerPorId(id);
+        }
+
+        public Libro? BuscarPorIsbn(string isbn)
+        {
+            return repositorio.ObtenerPorIsbn(isbn);
+        }
+
+        public List<Libro> BuscarPorCriterio(string criterio)
+        {
+            if (string.IsNullOrWhiteSpace(criterio))
+            {
+                return new List<Libro>();
+            }
+
+            return repositorio.ObtenerTodos()
+                .Where(l => l.Titulo.Contains(criterio, StringComparison.OrdinalIgnoreCase)
+                    || l.Autor.Contains(criterio, StringComparison.OrdinalIgnoreCase)
+                    || l.Categoria.Contains(criterio, StringComparison.OrdinalIgnoreCase)
+                    || l.Isbn.Contains(criterio, StringComparison.OrdinalIgnoreCase))
+                .ToList();
         }
 
         public List<Libro> ObtenerDisponibles()
         {
-            return libroRepository.GetDisponibles();
+            return repositorio.ObtenerTodos().Where(l => l.Disponible).ToList();
         }
 
         public List<Libro> ObtenerPrestados()
         {
-            return libroRepository.GetPrestados();
+            return repositorio.ObtenerTodos().Where(l => !l.Disponible).ToList();
         }
 
         public List<Libro> OrdenarPorTitulo()
         {
-            var libros = libroRepository.GetAll();
-            libros.Sort((a, b) => string.Compare(a.Titulo, b.Titulo, StringComparison.OrdinalIgnoreCase));
-            return libros;
+            return repositorio.ObtenerTodos()
+                .OrderBy(l => l.Titulo, StringComparer.OrdinalIgnoreCase)
+                .ToList();
         }
 
         public List<Libro> OrdenarPorAnio()
         {
-            var libros = libroRepository.GetAll();
-            libros.Sort((a, b) => a.Anio.CompareTo(b.Anio));
-            return libros;
-        }
-
-        public void UpdateLibro(Libro libro)
-        {
-            if (libro != null)
-            {
-                libroRepository.Update(libro);
-            }
+            return repositorio.ObtenerTodos().OrderBy(l => l.Anio).ToList();
         }
 
         public int ObtenerTotalLibros()
         {
-            return libroRepository.Count();
+            return repositorio.Contar();
         }
 
         public int ObtenerTotalDisponibles()
         {
-            return ObtenerDisponibles().Count;
+            return repositorio.ContarDisponibles();
         }
 
         public int ObtenerTotalPrestados()
         {
-            return ObtenerPrestados().Count;
+            return ObtenerTotalLibros() - ObtenerTotalDisponibles();
+        }
+
+        private static void Validar(Libro libro)
+        {
+            if (libro == null)
+            {
+                throw new ReglaNegocioException("El libro es obligatorio.");
+            }
+
+            if (string.IsNullOrWhiteSpace(libro.Isbn))
+            {
+                throw new ReglaNegocioException("El ISBN del libro es obligatorio.");
+            }
+
+            if (string.IsNullOrWhiteSpace(libro.Titulo))
+            {
+                throw new ReglaNegocioException("El título del libro es obligatorio.");
+            }
+
+            if (string.IsNullOrWhiteSpace(libro.Autor))
+            {
+                throw new ReglaNegocioException("El autor del libro es obligatorio.");
+            }
+
+            if (libro.Anio <= 0)
+            {
+                throw new ReglaNegocioException("El año de publicación debe ser mayor que cero.");
+            }
         }
     }
 }

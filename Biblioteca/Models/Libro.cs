@@ -2,7 +2,8 @@ namespace Biblioteca.Models
 {
     public class Libro
     {
-        public string Id { get; set; }
+        public long Id { get; set; }
+        public string Isbn { get; set; }
         public string Titulo { get; set; }
         public string Autor { get; set; }
         public int Anio { get; set; }
@@ -11,7 +12,8 @@ namespace Biblioteca.Models
 
         public Libro()
         {
-            Id = "";
+            Id = 0;
+            Isbn = "";
             Titulo = "";
             Autor = "";
             Anio = 2026;
@@ -19,9 +21,10 @@ namespace Biblioteca.Models
             Disponible = true;
         }
 
-        public Libro(string id, string titulo, string autor, int anio, string categoria)
+        public Libro(string isbn, string titulo, string autor, int anio, string categoria)
         {
-            Id = id;
+            Id = 0;
+            Isbn = isbn;
             Titulo = titulo;
             Autor = autor;
             Anio = anio;
@@ -36,7 +39,7 @@ namespace Biblioteca.Models
 
         public string DetalleCompleto()
         {
-            return $"ID: {Id} | Título: {Titulo} | Autor: {Autor} | Año: {Anio} | Categoría: {Categoria} | Disponible: {Disponible}";
+            return $"ID: {Id} | ISBN: {Isbn} | Título: {Titulo} | Autor: {Autor} | Año: {Anio} | Categoría: {Categoria} | Disponible: {Disponible}";
         }
 
         public override string ToString()

@@ -155,7 +155,7 @@ namespace Biblioteca.Repositories
         {
             var libro = new Libro
             {
-                Id = reader.GetString(4),
+                Id = long.TryParse(reader.GetString(4), out long libroId) ? libroId : 0,
                 Titulo = reader.GetString(5),
                 Autor = reader.GetString(6),
                 Anio = reader.GetInt32(7),
