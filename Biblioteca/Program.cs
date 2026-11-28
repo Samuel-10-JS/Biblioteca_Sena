@@ -36,6 +36,11 @@ class Program
             Console.WriteLine($"Base de datos: {database.RutaArchivo}");
             ShowMainMenu();
         }
+        catch (BibliotecaException ex)
+        {
+            Console.WriteLine($"[Error] {ex.Message}");
+            Environment.ExitCode = 1;
+        }
         catch (Microsoft.Data.Sqlite.SqliteException ex)
         {
             Console.WriteLine($"[Error de acceso a datos] {ex.Message}");
@@ -580,18 +585,27 @@ class Program
 
     static void RegisterUser()
     {
-        Console.WriteLine("\n--- REGISTRAR USUARIO (DESDE SERVICIO + SQLITE) ---");
-        Console.Write("Ingrese documento: ");
-        string d = Console.ReadLine();
-        Console.Write("Ingrese nombre: ");
-        string n = Console.ReadLine();
+        Console.WriteLine("\n--- REGISTRAR USUARIO (SQLITE) ---");
+        Console.Write("Documento: ");
+        string documento = Console.ReadLine() ?? "";
+        Console.Write("Nombre: ");
+        string nombre = Console.ReadLine() ?? "";
+        Console.Write("Email: ");
+        string email = Console.ReadLine() ?? "";
+        Console.Write("Teléfono: ");
+        string telefono = Console.ReadLine() ?? "";
 
-        Usuario nuevo = new Usuario(d, n, $"{n}@mail.com", "3000000000");
-        usuarioService.CrearUsuario(nuevo);
-
-        Console.WriteLine("\n[Usuario Registrado en SQLite]");
-        Console.WriteLine(nuevo.DetalleCompleto());
-        Console.WriteLine($"Total Usuarios Registrados: {usuarioService.ObtenerTotalUsuarios()}");
+        try
+        {
+            Usuario nuevo = usuarioService.CrearUsuario(new Usuario(documento, nombre, email, telefono));
+            Console.WriteLine($"\n[Usuario registrado en SQLite con ID {nuevo.Id}]");
+            Console.WriteLine(nuevo.DetalleCompleto());
+            Console.WriteLine($"Total usuarios registrados: {usuarioService.ObtenerTotalUsuarios()}");
+        }
+        catch (BibliotecaException ex)
+        {
+            Console.WriteLine($"\n[Error] {ex.Message}");
+        }
     }
 
     static void ListUsers()
@@ -627,10 +641,22 @@ class Program
         if (u != null)
         {
             Console.Write("Ingrese nuevo nombre: ");
-            u.Nombre = Console.ReadLine();
-            usuarioService.ActualizarUsuario(u);
-            Console.WriteLine("Usuario actualizado:");
-            Console.WriteLine(u.DetalleCompleto());
+            string nombre = Console.ReadLine() ?? "";
+            if (!string.IsNullOrWhiteSpace(nombre))
+            {
+                u.Nombre = nombre;
+            }
+
+            try
+            {
+                usuarioService.ActualizarUsuario(u);
+                Console.WriteLine("Usuario actualizado:");
+                Console.WriteLine(u.DetalleCompleto());
+            }
+            catch (BibliotecaException ex)
+            {
+                Console.WriteLine($"[Error] {ex.Message}");
+            }
         }
         else
         {
@@ -653,6 +679,10 @@ class Program
             {
                 Console.WriteLine($"No se pudo eliminar el usuario '{doc}'.");
             }
+        }
+        catch (BibliotecaException ex)
+        {
+            Console.WriteLine($"[Error] {ex.Message}");
         }
         catch (Microsoft.Data.Sqlite.SqliteException)
         {
