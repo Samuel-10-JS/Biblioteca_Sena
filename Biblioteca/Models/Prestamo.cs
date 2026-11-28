@@ -4,38 +4,29 @@ namespace Biblioteca.Models
 {
     public class Prestamo
     {
-        public long Id { get; set; }
-        public long LibroId { get; set; }
-        public long UsuarioId { get; set; }
+        public string Id { get; set; }
         public Libro LibroPrestado { get; set; }
         public Usuario UsuarioPrestamo { get; set; }
         public DateTime FechaPrestamo { get; set; }
-        public DateTime FechaLimite { get; set; }
         public DateTime? FechaDevolucion { get; set; }
         public EstadoPrestamo Estado { get; set; }
 
         public Prestamo()
         {
-            Id = 0;
-            LibroId = 0;
-            UsuarioId = 0;
+            Id = "";
             LibroPrestado = new Libro();
             UsuarioPrestamo = new Usuario();
             FechaPrestamo = DateTime.Now;
-            FechaLimite = DateTime.Now.AddDays(7);
             FechaDevolucion = null;
             Estado = EstadoPrestamo.Activo;
         }
 
-        public Prestamo(long libroId, long usuarioId, DateTime fechaPrestamo, DateTime fechaLimite)
+        public Prestamo(string id, Libro libro, Usuario usuario, DateTime fechaPrestamo)
         {
-            Id = 0;
-            LibroId = libroId;
-            UsuarioId = usuarioId;
-            LibroPrestado = new Libro();
-            UsuarioPrestamo = new Usuario();
+            Id = id;
+            LibroPrestado = libro;
+            UsuarioPrestamo = usuario;
             FechaPrestamo = fechaPrestamo;
-            FechaLimite = fechaLimite;
             FechaDevolucion = null;
             Estado = EstadoPrestamo.Activo;
         }
@@ -44,7 +35,7 @@ namespace Biblioteca.Models
         {
             if (Estado == EstadoPrestamo.Activo)
             {
-                return DateTime.Now > FechaLimite;
+                return DateTime.Now > FechaPrestamo.AddDays(7);
             }
             return false;
         }
@@ -64,7 +55,7 @@ namespace Biblioteca.Models
         public string DetalleCompleto()
         {
             string fechaDevStr = FechaDevolucion.HasValue ? FechaDevolucion.Value.ToString("yyyy-MM-dd") : "Pendiente";
-            return $"ID Préstamo: {Id} | Libro: {LibroPrestado.Titulo} | Usuario: {UsuarioPrestamo.Nombre} | Fecha: {FechaPrestamo:yyyy-MM-dd} | Límite: {FechaLimite:yyyy-MM-dd} | Devolución: {fechaDevStr} | Estado: {Estado} | Vencido: {EstaVencido()} | Días: {DiasTranscurridos()}";
+            return $"ID Préstamo: {Id} | Libro: {LibroPrestado.Titulo} | Usuario: {UsuarioPrestamo.Nombre} | Fecha: {FechaPrestamo:yyyy-MM-dd} | Devolución: {fechaDevStr} | Estado: {Estado} | Vencido: {EstaVencido()} | Días: {DiasTranscurridos()}";
         }
 
         public override string ToString()

@@ -5,11 +5,13 @@ namespace Biblioteca.Repositories
 {
     public interface IUsuarioRepository
     {
-        long Crear(Usuario usuario);
-        IReadOnlyList<Usuario> ObtenerTodos();
-        Usuario? ObtenerPorId(long id);
-        Usuario? ObtenerPorDocumento(string documento);
-        bool Actualizar(Usuario usuario);
-        bool Eliminar(long id);
+        void Add(Usuario usuario);
+        Usuario? GetByDocumento(string documento);
+        List<Usuario> GetAll();
+        void Update(Usuario usuario);
+        bool Delete(string documento);
+        List<Usuario> GetActivos();
+        List<Usuario> GetInactivos();
+        int Count();
     }
 }
