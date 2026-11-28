@@ -1,138 +1,146 @@
 using System;
 using System.Collections.Generic;
 using Microsoft.Data.Sqlite;
+using Biblioteca.Data;
+using Biblioteca.Exceptions;
 using Biblioteca.Models;
 
 namespace Biblioteca.Repositories
 {
     public class LibroRepository : ILibroRepository
     {
-        public void Add(Libro libro)
+        private const string Columnas = "id, isbn, titulo, autor, anio, categoria, disponible";
+        private readonly Database database;
+
+        public LibroRepository(Database database)
         {
-            using var connection = DbConnectionFactory.CreateConnection();
-            connection.Open();
-            var command = connection.CreateCommand();
+            this.database = database;
+        }
+
+        public long Crear(Libro libro)
+        {
+            using var connection = database.GetConnection();
+            using var command = connection.CreateCommand();
             command.CommandText = @"
-                INSERT INTO Libros (Id, Titulo, Autor, Anio, Categoria, Disponible)
-                VALUES (@id, @titulo, @autor, @anio, @categoria, @disponible)";
-            command.Parameters.AddWithValue("@id", libro.Id);
+                INSERT INTO libros (isbn, titulo, autor, anio, categoria, disponible)
+                VALUES (@isbn, @titulo, @autor, @anio, @categoria, @disponible)
+                RETURNING id";
+            command.Parameters.AddWithValue("@isbn", libro.Isbn);
             command.Parameters.AddWithValue("@titulo", libro.Titulo);
             command.Parameters.AddWithValue("@autor", libro.Autor);
             command.Parameters.AddWithValue("@anio", libro.Anio);
             command.Parameters.AddWithValue("@categoria", libro.Categoria);
             command.Parameters.AddWithValue("@disponible", libro.Disponible ? 1 : 0);
-            command.ExecuteNonQuery();
-        }
 
-        public Libro? GetById(string id)
-        {
-            using var connection = DbConnectionFactory.CreateConnection();
-            connection.Open();
-            var command = connection.CreateCommand();
-            command.CommandText = "SELECT Id, Titulo, Autor, Anio, Categoria, Disponible FROM Libros WHERE Id = @id";
-            command.Parameters.AddWithValue("@id", id);
-            using var reader = command.ExecuteReader();
-            if (reader.Read())
+            try
             {
-                return MapFromReader(reader);
+                object? resultado = command.ExecuteScalar();
+                libro.Id = resultado != null ? Convert.ToInt64(resultado) : 0;
+                return libro.Id;
             }
-            return null;
+            catch (SqliteException ex) when (ex.SqliteErrorCode == 19)
+            {
+                throw new DatoDuplicadoException($"Ya existe un libro registrado con el ISBN '{libro.Isbn}'.");
+            }
         }
 
-        public List<Libro> GetAll()
+        public IReadOnlyList<Libro> ObtenerTodos()
         {
             var libros = new List<Libro>();
-            using var connection = DbConnectionFactory.CreateConnection();
-            connection.Open();
-            var command = connection.CreateCommand();
-            command.CommandText = "SELECT Id, Titulo, Autor, Anio, Categoria, Disponible FROM Libros";
+            using var connection = database.GetConnection();
+            using var command = connection.CreateCommand();
+            command.CommandText = $"SELECT {Columnas} FROM libros ORDER BY id";
             using var reader = command.ExecuteReader();
             while (reader.Read())
             {
-                libros.Add(MapFromReader(reader));
+                libros.Add(MapearLibro(reader));
             }
             return libros;
         }
 
-        public void Update(Libro libro)
+        public Libro? ObtenerPorId(long id)
         {
-            using var connection = DbConnectionFactory.CreateConnection();
-            connection.Open();
-            var command = connection.CreateCommand();
+            using var connection = database.GetConnection();
+            using var command = connection.CreateCommand();
+            command.CommandText = $"SELECT {Columnas} FROM libros WHERE id = @id";
+            command.Parameters.AddWithValue("@id", id);
+            using var reader = command.ExecuteReader();
+            return reader.Read() ? MapearLibro(reader) : null;
+        }
+
+        public Libro? ObtenerPorIsbn(string isbn)
+        {
+            using var connection = database.GetConnection();
+            using var command = connection.CreateCommand();
+            command.CommandText = $"SELECT {Columnas} FROM libros WHERE isbn = @isbn";
+            command.Parameters.AddWithValue("@isbn", isbn);
+            using var reader = command.ExecuteReader();
+            return reader.Read() ? MapearLibro(reader) : null;
+        }
+
+        public bool Actualizar(Libro libro)
+        {
+            using var connection = database.GetConnection();
+            using var command = connection.CreateCommand();
             command.CommandText = @"
-                UPDATE Libros
-                SET Titulo = @titulo, Autor = @autor, Anio = @anio, Categoria = @categoria, Disponible = @disponible
-                WHERE Id = @id";
+                UPDATE libros
+                SET isbn = @isbn, titulo = @titulo, autor = @autor, anio = @anio,
+                    categoria = @categoria, disponible = @disponible
+                WHERE id = @id";
             command.Parameters.AddWithValue("@id", libro.Id);
+            command.Parameters.AddWithValue("@isbn", libro.Isbn);
             command.Parameters.AddWithValue("@titulo", libro.Titulo);
             command.Parameters.AddWithValue("@autor", libro.Autor);
             command.Parameters.AddWithValue("@anio", libro.Anio);
             command.Parameters.AddWithValue("@categoria", libro.Categoria);
             command.Parameters.AddWithValue("@disponible", libro.Disponible ? 1 : 0);
-            command.ExecuteNonQuery();
+
+            try
+            {
+                return command.ExecuteNonQuery() > 0;
+            }
+            catch (SqliteException ex) when (ex.SqliteErrorCode == 19)
+            {
+                throw new DatoDuplicadoException($"Ya existe otro libro registrado con el ISBN '{libro.Isbn}'.");
+            }
         }
 
-        public bool Delete(string id)
+        public bool Eliminar(long id)
         {
-            using var connection = DbConnectionFactory.CreateConnection();
-            connection.Open();
-            var command = connection.CreateCommand();
-            command.CommandText = "DELETE FROM Libros WHERE Id = @id";
+            using var connection = database.GetConnection();
+            using var command = connection.CreateCommand();
+            command.CommandText = "DELETE FROM libros WHERE id = @id";
             command.Parameters.AddWithValue("@id", id);
-            int rowsAffected = command.ExecuteNonQuery();
-            return rowsAffected > 0;
+            return command.ExecuteNonQuery() > 0;
         }
 
-        public List<Libro> GetDisponibles()
+        public int Contar()
         {
-            var libros = new List<Libro>();
-            using var connection = DbConnectionFactory.CreateConnection();
-            connection.Open();
-            var command = connection.CreateCommand();
-            command.CommandText = "SELECT Id, Titulo, Autor, Anio, Categoria, Disponible FROM Libros WHERE Disponible = 1";
-            using var reader = command.ExecuteReader();
-            while (reader.Read())
-            {
-                libros.Add(MapFromReader(reader));
-            }
-            return libros;
+            using var connection = database.GetConnection();
+            using var command = connection.CreateCommand();
+            command.CommandText = "SELECT COUNT(*) FROM libros";
+            return Convert.ToInt32(command.ExecuteScalar());
         }
 
-        public List<Libro> GetPrestados()
+        public int ContarDisponibles()
         {
-            var libros = new List<Libro>();
-            using var connection = DbConnectionFactory.CreateConnection();
-            connection.Open();
-            var command = connection.CreateCommand();
-            command.CommandText = "SELECT Id, Titulo, Autor, Anio, Categoria, Disponible FROM Libros WHERE Disponible = 0";
-            using var reader = command.ExecuteReader();
-            while (reader.Read())
-            {
-                libros.Add(MapFromReader(reader));
-            }
-            return libros;
+            using var connection = database.GetConnection();
+            using var command = connection.CreateCommand();
+            command.CommandText = "SELECT COUNT(*) FROM libros WHERE disponible = 1";
+            return Convert.ToInt32(command.ExecuteScalar());
         }
 
-        public int Count()
-        {
-            using var connection = DbConnectionFactory.CreateConnection();
-            connection.Open();
-            var command = connection.CreateCommand();
-            command.CommandText = "SELECT COUNT(*) FROM Libros";
-            var result = command.ExecuteScalar();
-            return result != null ? Convert.ToInt32(result) : 0;
-        }
-
-        private static Libro MapFromReader(SqliteDataReader reader)
+        private static Libro MapearLibro(SqliteDataReader reader)
         {
             return new Libro
             {
-                Id = reader.GetString(0),
-                Titulo = reader.GetString(1),
-                Autor = reader.GetString(2),
-                Anio = reader.GetInt32(3),
-                Categoria = reader.GetString(4),
-                Disponible = reader.GetInt32(5) == 1
+                Id = reader.GetInt64(0),
+                Isbn = reader.GetString(1),
+                Titulo = reader.GetString(2),
+                Autor = reader.GetString(3),
+                Anio = reader.GetInt32(4),
+                Categoria = reader.GetString(5),
+                Disponible = reader.GetInt32(6) == 1
             };
         }
     }

@@ -41,7 +41,7 @@ namespace Biblioteca.Services
                 return false;
             }
 
-            Libro libro = libroRepository.GetById(prestamo.LibroPrestado.Id);
+            Libro libro = libroRepository.ObtenerPorId(prestamo.LibroPrestado.Id);
             if (libro == null)
             {
                 mensaje = $"El libro '{prestamo.LibroPrestado.Id}' no existe en la base de datos.";
@@ -70,7 +70,7 @@ namespace Biblioteca.Services
             prestamo.LibroPrestado = libro;
             prestamo.UsuarioPrestamo = usuario;
             libro.Disponible = false;
-            libroRepository.Update(libro);
+            libroRepository.Actualizar(libro);
             prestamoRepository.Add(prestamo);
             mensaje = $"Préstamo '{prestamo.Id}' registrado en SQLite.";
             return true;
@@ -95,11 +95,11 @@ namespace Biblioteca.Services
             prestamo.Estado = EstadoPrestamo.Devuelto;
             prestamoRepository.Update(prestamo);
 
-            Libro libro = libroRepository.GetById(prestamo.LibroPrestado.Id);
+            Libro libro = libroRepository.ObtenerPorId(prestamo.LibroPrestado.Id);
             if (libro != null)
             {
                 libro.Disponible = true;
-                libroRepository.Update(libro);
+                libroRepository.Actualizar(libro);
             }
 
             mensaje = $"Devolución del préstamo '{id}' registrada en SQLite.";
@@ -116,11 +116,11 @@ namespace Biblioteca.Services
 
             if (prestamo.Estado == EstadoPrestamo.Activo)
             {
-                Libro libro = libroRepository.GetById(prestamo.LibroPrestado.Id);
+                Libro libro = libroRepository.ObtenerPorId(prestamo.LibroPrestado.Id);
                 if (libro != null)
                 {
                     libro.Disponible = true;
-                    libroRepository.Update(libro);
+                    libroRepository.Actualizar(libro);
                 }
             }
 
