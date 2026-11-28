@@ -1,5 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
+using Biblioteca.Data;
+using Biblioteca.Exceptions;
 using Biblioteca.Models;
 using Biblioteca.Services;
 using Biblioteca.Repositories;
@@ -12,9 +14,11 @@ class Program
 
     static void Main(string[] args)
     {
+        var database = new Database();
+        database.Initialize();
         DatabaseInitializer.Initialize();
 
-        var libroRepository = new LibroRepository();
+        var libroRepository = new LibroRepository(database);
         var usuarioRepository = new UsuarioRepository();
         var prestamoRepository = new PrestamoRepository();
 
@@ -34,10 +38,10 @@ class Program
     {
         if (libroService.ObtenerTotalLibros() == 0)
         {
-            Libro l1 = new Libro("L001", "C# Avanzado", "John Skeet", 2021, "Programación");
-            Libro l2 = new Libro("L002", "Clean Code", "Robert C. Martin", 2008, "Ingeniería") { Disponible = false };
-            libroService.AgregarLibro(l1);
-            libroService.AgregarLibro(l2);
+            Libro l1 = new Libro("978-84-415-4285-4", "C# Avanzado", "Jon Skeet", 2021, "Programación");
+            Libro l2 = new Libro("978-0-13-235088-4", "Clean Code", "Robert C. Martin", 2008, "Ingeniería") { Disponible = false };
+            libroService.CrearLibro(l1);
+            libroService.CrearLibro(l2);
         }
 
         if (usuarioService.ObtenerTotalUsuarios() == 0)
@@ -50,7 +54,7 @@ class Program
 
         if (prestamoService.ObtenerTotalPrestamos() == 0)
         {
-            var libro1 = libroService.BuscarPorIdOIsbn("L001");
+            var libro1 = libroService.BuscarPorIsbn("978-84-415-4285-4");
             var usuario1 = usuarioService.BuscarPorDocumento("10203040");
             if (libro1 != null && usuario1 != null)
             {
@@ -297,7 +301,7 @@ class Program
         Console.Clear();
         Console.WriteLine("=== PRUEBA DE OBJETOS Y MODELOS ===\n");
 
-        List<Libro> libros = libroService.ObtenerTodos();
+        IReadOnlyList<Libro> libros = libroService.ObtenerTodos();
         List<Usuario> usuarios = usuarioService.ObtenerTodos();
         List<Prestamo> prestamos = prestamoService.ObtenerTodos();
 
@@ -363,20 +367,29 @@ class Program
 
     static void RegisterBook()
     {
-        Console.WriteLine("\n--- REGISTRAR LIBRO (DESDE SERVICIO + SQLITE) ---");
-        Console.Write("Ingrese ID: ");
-        string id = Console.ReadLine();
-        Console.Write("Ingrese título: ");
-        string t = Console.ReadLine();
-        Console.Write("Ingrese autor: ");
-        string a = Console.ReadLine();
+        Console.WriteLine("\n--- REGISTRAR LIBRO (SQLITE) ---");
+        Console.Write("ISBN: ");
+        string isbn = Console.ReadLine() ?? "";
+        Console.Write("Título: ");
+        string titulo = Console.ReadLine() ?? "";
+        Console.Write("Autor: ");
+        string autor = Console.ReadLine() ?? "";
+        Console.Write("Año: ");
+        int.TryParse(Console.ReadLine(), out int anio);
+        Console.Write("Categoría: ");
+        string categoria = Console.ReadLine() ?? "";
 
-        Libro nuevo = new Libro(id, t, a, 2026, "General");
-        libroService.AgregarLibro(nuevo);
-
-        Console.WriteLine("\n[Libro Registrado en SQLite]");
-        Console.WriteLine(nuevo.DetalleCompleto());
-        Console.WriteLine($"Total Libros Registrados: {libroService.ObtenerTotalLibros()}");
+        try
+        {
+            Libro nuevo = libroService.CrearLibro(new Libro(isbn, titulo, autor, anio, categoria));
+            Console.WriteLine($"\n[Libro registrado en SQLite con ID {nuevo.Id}]");
+            Console.WriteLine(nuevo.DetalleCompleto());
+            Console.WriteLine($"Total libros registrados: {libroService.ObtenerTotalLibros()}");
+        }
+        catch (BibliotecaException ex)
+        {
+            Console.WriteLine($"\n[Error] {ex.Message}");
+        }
     }
 
     static void ListBooksMenu()
@@ -411,7 +424,7 @@ class Program
     static void ListBooksAll()
     {
         Console.WriteLine("\n--- TODOS LOS LIBROS EN BIBLIOTECA ---");
-        List<Libro> lista = libroService.ObtenerTodos();
+        IReadOnlyList<Libro> lista = libroService.ObtenerTodos();
         foreach (Libro l in lista)
         {
             Console.WriteLine(l.DetalleCompleto());
@@ -460,9 +473,13 @@ class Program
 
     static void ViewBookDetail()
     {
-        Console.Write("\nIngrese ID del libro: ");
-        string id = Console.ReadLine();
-        Libro l = libroService.BuscarPorIdOIsbn(id);
+        long id = LeerId("\nIngrese ID del libro: ");
+        if (id <= 0)
+        {
+            return;
+        }
+
+        Libro? l = libroService.BuscarPorId(id);
         if (l != null)
         {
             Console.WriteLine(l.DetalleCompleto());
@@ -475,43 +492,77 @@ class Program
 
     static void UpdateBookMenu()
     {
-        Console.Write("\nIngrese ID del libro a actualizar: ");
-        string id = Console.ReadLine();
-        Libro l = libroService.BuscarPorIdOIsbn(id);
-        if (l != null)
+        long id = LeerId("\nIngrese ID del libro a actualizar: ");
+        if (id <= 0)
         {
-            Console.Write("Ingrese nuevo título: ");
-            l.Titulo = Console.ReadLine();
-            libroService.UpdateLibro(l);
+            return;
+        }
+
+        Libro? l = libroService.BuscarPorId(id);
+        if (l == null)
+        {
+            Console.WriteLine("Libro no encontrado.");
+            return;
+        }
+
+        Console.Write("Ingrese nuevo título: ");
+        string titulo = Console.ReadLine() ?? "";
+        if (!string.IsNullOrWhiteSpace(titulo))
+        {
+            l.Titulo = titulo;
+        }
+
+        try
+        {
+            libroService.ActualizarLibro(l);
             Console.WriteLine("Libro actualizado:");
             Console.WriteLine(l.DetalleCompleto());
         }
-        else
+        catch (BibliotecaException ex)
         {
-            Console.WriteLine("Libro no encontrado.");
+            Console.WriteLine($"[Error] {ex.Message}");
         }
     }
 
     static void DeleteBook()
     {
-        Console.Write("\nIngrese ID del libro a eliminar: ");
-        string id = Console.ReadLine();
+        long id = LeerId("\nIngrese ID del libro a eliminar: ");
+        if (id <= 0)
+        {
+            return;
+        }
+
         try
         {
-            bool eliminado = libroService.EliminarLibro(id);
-            if (eliminado)
+            if (libroService.EliminarLibro(id))
             {
-                Console.WriteLine($"Libro '{id}' eliminado con éxito de SQLite.");
+                Console.WriteLine($"Libro {id} eliminado con éxito de SQLite.");
             }
             else
             {
-                Console.WriteLine($"No se pudo eliminar el libro '{id}' (puede estar prestado o no existir).");
+                Console.WriteLine($"No se pudo eliminar el libro {id}.");
             }
+        }
+        catch (BibliotecaException ex)
+        {
+            Console.WriteLine($"[Error] {ex.Message}");
         }
         catch (Microsoft.Data.Sqlite.SqliteException)
         {
-            Console.WriteLine($"[Error] No se puede eliminar el libro '{id}' porque tiene préstamos registrados.");
+            Console.WriteLine($"[Error] No se puede eliminar el libro {id} porque tiene préstamos registrados.");
         }
+    }
+
+    static long LeerId(string mensaje)
+    {
+        Console.Write(mensaje);
+        if (!long.TryParse(Console.ReadLine(), out long id) || id <= 0)
+        {
+            Console.WriteLine("ID inválido: debe ser un número mayor que cero.");
+            return 0;
+        }
+
+        return id;
     }
 
     static void RegisterUser()
@@ -606,7 +657,7 @@ class Program
         Console.Write("Ingrese Documento Usuario: ");
         string docUser = Console.ReadLine();
 
-        Libro libro = libroService.BuscarPorIdOIsbn(idLibro);
+        Libro libro = libroService.BuscarPorIsbn(idLibro);
         Usuario usuario = usuarioService.BuscarPorDocumento(docUser);
         Prestamo nuevo = new Prestamo(id, libro ?? new Libro(), usuario ?? new Usuario(), DateTime.Now);
 
@@ -725,9 +776,9 @@ class Program
 
     static void SearchBook()
     {
-        Console.Write("\nIngrese término de búsqueda para libro: ");
-        string term = Console.ReadLine();
-        List<Libro> resultados = libroService.BuscarPorTituloOAutor(term);
+        Console.Write("\nIngrese término de búsqueda (título, autor, ISBN o categoría): ");
+        string term = Console.ReadLine() ?? "";
+        List<Libro> resultados = libroService.BuscarPorCriterio(term);
         Console.WriteLine($"Resultados encontrados: {resultados.Count}");
         foreach (Libro l in resultados)
         {
@@ -791,9 +842,9 @@ class Program
 
     static void ReportByBook()
     {
-        Console.Write("\nIngrese ID de Libro: ");
-        string id = Console.ReadLine();
-        Libro l = libroService.BuscarPorIdOIsbn(id);
+        Console.Write("\nIngrese ISBN del libro: ");
+        string isbn = Console.ReadLine() ?? "";
+        Libro? l = libroService.BuscarPorIsbn(isbn);
         if (l != null)
         {
             Console.WriteLine(l.DetalleCompleto());
