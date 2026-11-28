@@ -48,10 +48,6 @@ namespace Biblioteca.Services
 
             var prestamo = new Prestamo(libro, usuario, DateTime.Now, diasPrestamo);
             repositorio.Crear(prestamo);
-
-            libro.Disponible = false;
-            libroRepositorio.Actualizar(libro);
-
             return prestamo;
         }
 
@@ -65,31 +61,15 @@ namespace Biblioteca.Services
                 throw new ReglaNegocioException($"El préstamo {id} ya fue devuelto el {prestamo.FechaDevolucion:yyyy-MM-dd}.");
             }
 
-            prestamo.FechaDevolucion = DateTime.Now;
-            prestamo.Estado = EstadoPrestamo.Devuelto;
-            repositorio.Actualizar(prestamo);
-
-            Libro libro = libroRepositorio.ObtenerPorId(prestamo.LibroId)
-                ?? throw new ReglaNegocioException($"El libro con ID {prestamo.LibroId} no existe.");
-            libro.Disponible = true;
-            libroRepositorio.Actualizar(libro);
-
-            return prestamo;
+            repositorio.RegistrarDevolucion(id, DateTime.Now);
+            return repositorio.ObtenerPorId(id)!;
         }
 
         public bool EliminarPrestamo(long id)
         {
-            Prestamo prestamo = repositorio.ObtenerPorId(id)
-                ?? throw new ReglaNegocioException($"El préstamo con ID {id} no existe.");
-
-            if (prestamo.Estado == EstadoPrestamo.Activo)
+            if (repositorio.ObtenerPorId(id) == null)
             {
-                Libro? libro = libroRepositorio.ObtenerPorId(prestamo.LibroId);
-                if (libro != null && !libro.Disponible)
-                {
-                    libro.Disponible = true;
-                    libroRepositorio.Actualizar(libro);
-                }
+                throw new ReglaNegocioException($"El préstamo con ID {id} no existe.");
             }
 
             return repositorio.Eliminar(id);
