@@ -2,18 +2,24 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Biblioteca.Models;
+using Biblioteca.Repositories;
 
 namespace Biblioteca.Services
 {
     public class LibroService
     {
-        private List<Libro> libros = new List<Libro>();
+        private readonly ILibroRepository libroRepository;
+
+        public LibroService(ILibroRepository libroRepository)
+        {
+            this.libroRepository = libroRepository;
+        }
 
         public void AgregarLibro(Libro libro)
         {
             if (libro != null)
             {
-                libros.Add(libro);
+                libroRepository.Add(libro);
             }
         }
 
@@ -22,33 +28,25 @@ namespace Biblioteca.Services
             Libro libro = BuscarPorIdOIsbn(id);
             if (libro != null && libro.Disponible)
             {
-                libros.Remove(libro);
-                return true;
+                return libroRepository.Delete(id);
             }
             return false;
         }
 
         public List<Libro> ObtenerTodos()
         {
-            return libros;
+            return libroRepository.GetAll();
         }
 
         public Libro BuscarPorIdOIsbn(string id)
         {
-            foreach (Libro l in libros)
-            {
-                if (l.Id.Equals(id, StringComparison.OrdinalIgnoreCase))
-                {
-                    return l;
-                }
-            }
-            return null;
+            return libroRepository.GetById(id);
         }
 
         public List<Libro> BuscarPorTituloOAutor(string criterio)
         {
             List<Libro> resultados = new List<Libro>();
-            foreach (Libro l in libros)
+            foreach (Libro l in libroRepository.GetAll())
             {
                 if (l.Titulo.Contains(criterio, StringComparison.OrdinalIgnoreCase) ||
                     l.Autor.Contains(criterio, StringComparison.OrdinalIgnoreCase) ||
@@ -62,43 +60,39 @@ namespace Biblioteca.Services
 
         public List<Libro> ObtenerDisponibles()
         {
-            List<Libro> disponibles = new List<Libro>();
-            foreach (Libro l in libros)
-            {
-                if (l.Disponible)
-                {
-                    disponibles.Add(l);
-                }
-            }
-            return disponibles;
+            return libroRepository.GetDisponibles();
         }
 
         public List<Libro> ObtenerPrestados()
         {
-            List<Libro> prestados = new List<Libro>();
-            foreach (Libro l in libros)
-            {
-                if (!l.Disponible)
-                {
-                    prestados.Add(l);
-                }
-            }
-            return prestados;
+            return libroRepository.GetPrestados();
         }
 
         public List<Libro> OrdenarPorTitulo()
         {
-            return libros.OrderBy(l => l.Titulo).ToList();
+            var libros = libroRepository.GetAll();
+            libros.Sort((a, b) => string.Compare(a.Titulo, b.Titulo, StringComparison.OrdinalIgnoreCase));
+            return libros;
         }
 
         public List<Libro> OrdenarPorAnio()
         {
-            return libros.OrderBy(l => l.Anio).ToList();
+            var libros = libroRepository.GetAll();
+            libros.Sort((a, b) => a.Anio.CompareTo(b.Anio));
+            return libros;
+        }
+
+        public void UpdateLibro(Libro libro)
+        {
+            if (libro != null)
+            {
+                libroRepository.Update(libro);
+            }
         }
 
         public int ObtenerTotalLibros()
         {
-            return libros.Count;
+            return libroRepository.Count();
         }
 
         public int ObtenerTotalDisponibles()

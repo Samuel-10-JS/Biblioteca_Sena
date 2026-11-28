@@ -2,18 +2,24 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Biblioteca.Models;
+using Biblioteca.Repositories;
 
 namespace Biblioteca.Services
 {
     public class UsuarioService
     {
-        private List<Usuario> usuarios = new List<Usuario>();
+        private readonly IUsuarioRepository usuarioRepository;
+
+        public UsuarioService(IUsuarioRepository usuarioRepository)
+        {
+            this.usuarioRepository = usuarioRepository;
+        }
 
         public void AgregarUsuario(Usuario usuario)
         {
             if (usuario != null)
             {
-                usuarios.Add(usuario);
+                usuarioRepository.Add(usuario);
             }
         }
 
@@ -22,33 +28,25 @@ namespace Biblioteca.Services
             Usuario u = BuscarPorDocumento(documento);
             if (u != null)
             {
-                usuarios.Remove(u);
-                return true;
+                return usuarioRepository.Delete(documento);
             }
             return false;
         }
 
         public List<Usuario> ObtenerTodos()
         {
-            return usuarios;
+            return usuarioRepository.GetAll();
         }
 
         public Usuario BuscarPorDocumento(string documento)
         {
-            foreach (Usuario u in usuarios)
-            {
-                if (u.Documento.Equals(documento, StringComparison.OrdinalIgnoreCase))
-                {
-                    return u;
-                }
-            }
-            return null;
+            return usuarioRepository.GetByDocumento(documento);
         }
 
         public List<Usuario> BuscarPorNombre(string criterio)
         {
             List<Usuario> resultados = new List<Usuario>();
-            foreach (Usuario u in usuarios)
+            foreach (Usuario u in usuarioRepository.GetAll())
             {
                 if (u.Nombre.Contains(criterio, StringComparison.OrdinalIgnoreCase) ||
                     u.Documento.Contains(criterio, StringComparison.OrdinalIgnoreCase))
@@ -61,38 +59,32 @@ namespace Biblioteca.Services
 
         public List<Usuario> ObtenerActivos()
         {
-            List<Usuario> activos = new List<Usuario>();
-            foreach (Usuario u in usuarios)
-            {
-                if (u.Activo)
-                {
-                    activos.Add(u);
-                }
-            }
-            return activos;
+            return usuarioRepository.GetActivos();
         }
 
         public List<Usuario> ObtenerInactivos()
         {
-            List<Usuario> inactivos = new List<Usuario>();
-            foreach (Usuario u in usuarios)
-            {
-                if (!u.Activo)
-                {
-                    inactivos.Add(u);
-                }
-            }
-            return inactivos;
+            return usuarioRepository.GetInactivos();
         }
 
         public List<Usuario> OrdenarPorNombre()
         {
-            return usuarios.OrderBy(u => u.Nombre).ToList();
+            var usuarios = usuarioRepository.GetAll();
+            usuarios.Sort((a, b) => string.Compare(a.Nombre, b.Nombre, StringComparison.OrdinalIgnoreCase));
+            return usuarios;
+        }
+
+        public void UpdateUsuario(Usuario usuario)
+        {
+            if (usuario != null)
+            {
+                usuarioRepository.Update(usuario);
+            }
         }
 
         public int ObtenerTotalUsuarios()
         {
-            return usuarios.Count;
+            return usuarioRepository.Count();
         }
 
         public int ObtenerTotalActivos()

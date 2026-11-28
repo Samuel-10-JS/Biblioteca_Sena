@@ -2,18 +2,24 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Biblioteca.Models;
+using Biblioteca.Repositories;
 
 namespace Biblioteca.Services
 {
     public class PrestamoService
     {
-        private List<Prestamo> prestamos = new List<Prestamo>();
+        private readonly IPrestamoRepository prestamoRepository;
+
+        public PrestamoService(IPrestamoRepository prestamoRepository)
+        {
+            this.prestamoRepository = prestamoRepository;
+        }
 
         public void AgregarPrestamo(Prestamo prestamo)
         {
             if (prestamo != null)
             {
-                prestamos.Add(prestamo);
+                prestamoRepository.Add(prestamo);
             }
         }
 
@@ -22,33 +28,25 @@ namespace Biblioteca.Services
             Prestamo p = BuscarPorId(id);
             if (p != null)
             {
-                prestamos.Remove(p);
-                return true;
+                return prestamoRepository.Delete(id);
             }
             return false;
         }
 
         public List<Prestamo> ObtenerTodos()
         {
-            return prestamos;
+            return prestamoRepository.GetAll();
         }
 
         public Prestamo BuscarPorId(string id)
         {
-            foreach (Prestamo p in prestamos)
-            {
-                if (p.Id.Equals(id, StringComparison.OrdinalIgnoreCase))
-                {
-                    return p;
-                }
-            }
-            return null;
+            return prestamoRepository.GetById(id);
         }
 
         public List<Prestamo> BuscarPorEstado(EstadoPrestamo estado)
         {
             List<Prestamo> resultados = new List<Prestamo>();
-            foreach (Prestamo p in prestamos)
+            foreach (Prestamo p in prestamoRepository.GetAll())
             {
                 if (p.Estado == estado)
                 {
@@ -60,35 +58,37 @@ namespace Biblioteca.Services
 
         public List<Prestamo> ObtenerActivos()
         {
-            return BuscarPorEstado(EstadoPrestamo.Activo);
+            return prestamoRepository.GetActivos();
         }
 
         public List<Prestamo> ObtenerDevueltos()
         {
-            return BuscarPorEstado(EstadoPrestamo.Devuelto);
+            return prestamoRepository.GetDevueltos();
         }
 
         public List<Prestamo> ObtenerVencidos()
         {
-            List<Prestamo> vencidos = new List<Prestamo>();
-            foreach (Prestamo p in prestamos)
-            {
-                if (p.EstaVencido() || p.Estado == EstadoPrestamo.Vencido)
-                {
-                    vencidos.Add(p);
-                }
-            }
-            return vencidos;
+            return prestamoRepository.GetVencidos();
         }
 
         public List<Prestamo> OrdenarPorFecha()
         {
-            return prestamos.OrderBy(p => p.FechaPrestamo).ToList();
+            var prestamos = prestamoRepository.GetAll();
+            prestamos.Sort((a, b) => a.FechaPrestamo.CompareTo(b.FechaPrestamo));
+            return prestamos;
+        }
+
+        public void UpdatePrestamo(Prestamo prestamo)
+        {
+            if (prestamo != null)
+            {
+                prestamoRepository.Update(prestamo);
+            }
         }
 
         public int ObtenerTotalPrestamos()
         {
-            return prestamos.Count;
+            return prestamoRepository.Count();
         }
 
         public int ObtenerTotalActivos()
@@ -108,17 +108,7 @@ namespace Biblioteca.Services
 
         public double ObtenerPromedioDiasPrestamo()
         {
-            if (prestamos.Count == 0)
-            {
-                return 0.0;
-            }
-
-            int sumaDias = 0;
-            foreach (Prestamo p in prestamos)
-            {
-                sumaDias += p.DiasTranscurridos();
-            }
-            return (double)sumaDias / prestamos.Count;
+            return prestamoRepository.ObtenerPromedioDiasPrestamo();
         }
     }
 }
