@@ -122,8 +122,7 @@ Ramas usadas en la EV10:
 
 | Rama | Propósito |
 | --- | --- |
-| `feature/persistence-repository` | Conexión SQLite, esquema, repositorios, servicios desacoplados y menú de persistencia |
-| `feature/persistence-repository` (fixes) | Ruta estable de la base, claves foráneas, préstamos con datos reales y consistencia de disponibilidad |
+| `feature/persistence-repository` | Conexión SQLite, esquema, repositorios, servicios desacoplados, menú de persistencia y correcciones de la capa (ruta estable de la base, claves foráneas, relaciones de préstamo y disponibilidad del libro) |
 
 Secuencia:
 
