@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Biblioteca.Exceptions;
 using Biblioteca.Models;
 using Biblioteca.Repositories;
 
@@ -8,93 +9,107 @@ namespace Biblioteca.Services
 {
     public class UsuarioService
     {
-        private readonly IUsuarioRepository usuarioRepository;
+        private readonly IUsuarioRepository repositorio;
 
-        public UsuarioService(IUsuarioRepository usuarioRepository)
+        public UsuarioService(IUsuarioRepository repositorio)
         {
-            this.usuarioRepository = usuarioRepository;
+            this.repositorio = repositorio;
         }
 
-        public void AgregarUsuario(Usuario usuario)
+        public Usuario CrearUsuario(Usuario usuario)
         {
-            if (usuario != null)
+            Validar(usuario);
+            if (repositorio.ObtenerPorDocumento(usuario.Documento) != null)
             {
-                usuarioRepository.Add(usuario);
+                throw new DatoDuplicadoException($"Ya existe un usuario registrado con el documento '{usuario.Documento}'.");
             }
+
+            repositorio.Crear(usuario);
+            return usuario;
+        }
+
+        public bool ActualizarUsuario(Usuario usuario)
+        {
+            Validar(usuario);
+            return repositorio.Actualizar(usuario);
         }
 
         public bool EliminarUsuario(string documento)
         {
-            Usuario u = BuscarPorDocumento(documento);
-            if (u != null)
+            Usuario? usuario = repositorio.ObtenerPorDocumento(documento);
+            if (usuario == null)
             {
-                return usuarioRepository.Delete(documento);
+                throw new ReglaNegocioException($"El usuario con documento '{documento}' no existe.");
             }
-            return false;
+
+            return repositorio.Eliminar(usuario.Id);
         }
 
-        public List<Usuario> ObtenerTodos()
+        public IReadOnlyList<Usuario> ObtenerTodos()
         {
-            return usuarioRepository.GetAll();
+            return repositorio.ObtenerTodos();
         }
 
-        public Usuario BuscarPorDocumento(string documento)
+        public Usuario? BuscarPorDocumento(string documento)
         {
-            return usuarioRepository.GetByDocumento(documento);
+            return repositorio.ObtenerPorDocumento(documento);
         }
 
         public List<Usuario> BuscarPorNombre(string criterio)
         {
-            List<Usuario> resultados = new List<Usuario>();
-            foreach (Usuario u in usuarioRepository.GetAll())
+            if (string.IsNullOrWhiteSpace(criterio))
             {
-                if (u.Nombre.Contains(criterio, StringComparison.OrdinalIgnoreCase) ||
-                    u.Documento.Contains(criterio, StringComparison.OrdinalIgnoreCase))
-                {
-                    resultados.Add(u);
-                }
+                return new List<Usuario>();
             }
-            return resultados;
+
+            return repositorio.ObtenerTodos()
+                .Where(u => u.Nombre.Contains(criterio, StringComparison.OrdinalIgnoreCase)
+                    || u.Documento.Contains(criterio, StringComparison.OrdinalIgnoreCase)
+                    || u.Email.Contains(criterio, StringComparison.OrdinalIgnoreCase))
+                .ToList();
         }
 
         public List<Usuario> ObtenerActivos()
         {
-            return usuarioRepository.GetActivos();
+            return repositorio.ObtenerTodos().Where(u => u.Activo).ToList();
         }
 
         public List<Usuario> ObtenerInactivos()
         {
-            return usuarioRepository.GetInactivos();
-        }
-
-        public List<Usuario> OrdenarPorNombre()
-        {
-            var usuarios = usuarioRepository.GetAll();
-            usuarios.Sort((a, b) => string.Compare(a.Nombre, b.Nombre, StringComparison.OrdinalIgnoreCase));
-            return usuarios;
-        }
-
-        public void UpdateUsuario(Usuario usuario)
-        {
-            if (usuario != null)
-            {
-                usuarioRepository.Update(usuario);
-            }
+            return repositorio.ObtenerTodos().Where(u => !u.Activo).ToList();
         }
 
         public int ObtenerTotalUsuarios()
         {
-            return usuarioRepository.Count();
+            return repositorio.Contar();
         }
 
         public int ObtenerTotalActivos()
         {
-            return ObtenerActivos().Count;
+            return repositorio.ContarActivos();
         }
 
         public int ObtenerTotalInactivos()
         {
-            return ObtenerInactivos().Count;
+            return ObtenerTotalUsuarios() - ObtenerTotalActivos();
+        }
+
+        private static void Validar(Usuario usuario)
+        {
+            if (usuario == null)
+            {
+                throw new ReglaNegocioException("El usuario es obligatorio.");
+            }
+
+            if (string.IsNullOrWhiteSpace(usuario.Documento))
+            {
+                throw new ReglaNegocioException("El documento del usuario es obligatorio.");
+            }
+
+            if (string.IsNullOrWhiteSpace(usuario.Nombre))
+            {
+                throw new ReglaNegocioException("El nombre del usuario es obligatorio.");
+            }
         }
     }
 }

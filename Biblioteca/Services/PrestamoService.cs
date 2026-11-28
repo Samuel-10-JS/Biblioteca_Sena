@@ -48,7 +48,7 @@ namespace Biblioteca.Services
                 return false;
             }
 
-            Usuario usuario = usuarioRepository.GetByDocumento(prestamo.UsuarioPrestamo.Documento);
+            Usuario usuario = usuarioRepository.ObtenerPorDocumento(prestamo.UsuarioPrestamo.Documento);
             if (usuario == null)
             {
                 mensaje = $"El usuario '{prestamo.UsuarioPrestamo.Documento}' no existe en la base de datos.";
