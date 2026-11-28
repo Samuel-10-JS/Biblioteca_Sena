@@ -8,30 +8,39 @@ using Biblioteca.Repositories;
 
 class Program
 {
+    static Database database;
     static LibroService libroService;
     static UsuarioService usuarioService;
     static PrestamoService prestamoService;
 
     static void Main(string[] args)
     {
-        var database = new Database();
-        database.Initialize();
-        DatabaseInitializer.Initialize();
+        try
+        {
+            database = new Database();
+            database.Initialize();
 
-        var libroRepository = new LibroRepository(database);
-        var usuarioRepository = new UsuarioRepository(database);
-        var prestamoRepository = new PrestamoRepository(database);
+            var libroRepository = new LibroRepository(database);
+            var usuarioRepository = new UsuarioRepository(database);
+            var prestamoRepository = new PrestamoRepository(database);
 
-        libroService = new LibroService(libroRepository);
-        usuarioService = new UsuarioService(usuarioRepository);
-        prestamoService = new PrestamoService(prestamoRepository, libroRepository, usuarioRepository);
+            libroService = new LibroService(libroRepository);
+            usuarioService = new UsuarioService(usuarioRepository);
+            prestamoService = new PrestamoService(prestamoRepository, libroRepository, usuarioRepository);
 
-        CargarDatosIniciales();
+            CargarDatosIniciales();
 
-        Console.WriteLine("========================================");
-        Console.WriteLine("  SISTEMA DE BIBLIOTECA - CONSOLA C#");
-        Console.WriteLine("========================================");
-        ShowMainMenu();
+            Console.WriteLine("========================================");
+            Console.WriteLine("  SISTEMA DE BIBLIOTECA - CONSOLA C#");
+            Console.WriteLine("========================================");
+            Console.WriteLine($"Base de datos: {database.RutaArchivo}");
+            ShowMainMenu();
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException ex)
+        {
+            Console.WriteLine($"[Error de acceso a datos] {ex.Message}");
+            Environment.ExitCode = 1;
+        }
     }
 
     static void CargarDatosIniciales()
@@ -905,32 +914,30 @@ class Program
     static void SaveData()
     {
         Console.WriteLine("\n--- PERSISTENCIA SQLITE ---");
-        Console.WriteLine($"Archivo de base de datos: {Biblioteca.Repositories.DbConnectionFactory.DatabasePath}");
+        Console.WriteLine($"Archivo de base de datos: {database.RutaArchivo}");
         Console.WriteLine("Todos los datos se guardan automáticamente en SQLite cada vez que se registra, actualiza o elimina un registro.");
-        Console.WriteLine($"Libros en DB: {libroService.ObtenerTotalLibros()}");
-        Console.WriteLine($"Usuarios en DB: {usuarioService.ObtenerTotalUsuarios()}");
-        Console.WriteLine($"Préstamos en DB: {prestamoService.ObtenerTotalPrestamos()}");
-        Console.WriteLine("¡Datos persistidos con éxito en SQLite!");
+        Console.WriteLine($"Libros en la base de datos: {libroService.ObtenerTotalLibros()} (disponibles: {libroService.ObtenerTotalDisponibles()})");
+        Console.WriteLine($"Usuarios en la base de datos: {usuarioService.ObtenerTotalUsuarios()} (activos: {usuarioService.ObtenerTotalActivos()})");
+        Console.WriteLine($"Préstamos en la base de datos: {prestamoService.ObtenerTotalPrestamos()} (activos: {prestamoService.ObtenerTotalActivos()})");
     }
 
     static void LoadData()
     {
         Console.WriteLine("\n--- RECARGAR DESDE SQLITE ---");
-        Console.WriteLine($"Libros cargados: {libroService.ObtenerTotalLibros()}");
-        Console.WriteLine($"Usuarios cargados: {usuarioService.ObtenerTotalUsuarios()}");
-        Console.WriteLine($"Préstamos cargados: {prestamoService.ObtenerTotalPrestamos()}");
-        Console.WriteLine("¡Datos recargados desde la base de datos SQLite!");
+        Console.WriteLine($"Libros leídos desde SQLite: {libroService.ObtenerTotalLibros()}");
+        Console.WriteLine($"Usuarios leídos desde SQLite: {usuarioService.ObtenerTotalUsuarios()}");
+        Console.WriteLine($"Préstamos leídos desde SQLite: {prestamoService.ObtenerTotalPrestamos()}");
     }
 
     static void ResetData()
     {
         Console.WriteLine("\n--- REINICIAR DATOS EN SQLITE ---");
-        // Clear all data by deleting tables content
-        using var connection = Biblioteca.Repositories.DbConnectionFactory.CreateConnection();
-        connection.Open();
-        var cmd = connection.CreateCommand();
-        cmd.CommandText = "DELETE FROM Prestamos; DELETE FROM Libros; DELETE FROM Usuarios;";
-        cmd.ExecuteNonQuery();
+        using (var connection = database.GetConnection())
+        using (var cmd = connection.CreateCommand())
+        {
+            cmd.CommandText = "DELETE FROM prestamos; DELETE FROM libros; DELETE FROM usuarios;";
+            cmd.ExecuteNonQuery();
+        }
 
         CargarDatosIniciales();
         Console.WriteLine("¡Datos del sistema reiniciados con éxito en SQLite!");
