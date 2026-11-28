@@ -7,6 +7,14 @@ namespace Biblioteca.Repositories
 {
     public class PrestamoRepository : IPrestamoRepository
     {
+        private const string SelectPrestamos = @"
+            SELECT p.Id, p.FechaPrestamo, p.FechaDevolucion, p.Estado,
+                   l.Id, l.Titulo, l.Autor, l.Anio, l.Categoria, l.Disponible,
+                   u.Documento, u.Nombre, u.Email, u.Telefono, u.Activo
+            FROM Prestamos p
+            INNER JOIN Libros l ON l.Id = p.LibroId
+            INNER JOIN Usuarios u ON u.Documento = p.UsuarioDocumento";
+
         public void Add(Prestamo prestamo)
         {
             using var connection = DbConnectionFactory.CreateConnection();
@@ -29,7 +37,7 @@ namespace Biblioteca.Repositories
             using var connection = DbConnectionFactory.CreateConnection();
             connection.Open();
             var command = connection.CreateCommand();
-            command.CommandText = "SELECT Id, LibroId, UsuarioDocumento, FechaPrestamo, FechaDevolucion, Estado FROM Prestamos WHERE Id = @id";
+            command.CommandText = SelectPrestamos + " WHERE p.Id = @id";
             command.Parameters.AddWithValue("@id", id);
             using var reader = command.ExecuteReader();
             if (reader.Read())
@@ -41,17 +49,7 @@ namespace Biblioteca.Repositories
 
         public List<Prestamo> GetAll()
         {
-            var prestamos = new List<Prestamo>();
-            using var connection = DbConnectionFactory.CreateConnection();
-            connection.Open();
-            var command = connection.CreateCommand();
-            command.CommandText = "SELECT Id, LibroId, UsuarioDocumento, FechaPrestamo, FechaDevolucion, Estado FROM Prestamos";
-            using var reader = command.ExecuteReader();
-            while (reader.Read())
-            {
-                prestamos.Add(MapFromReader(reader));
-            }
-            return prestamos;
+            return QueryPrestamos(SelectPrestamos);
         }
 
         public void Update(Prestamo prestamo)
@@ -86,51 +84,25 @@ namespace Biblioteca.Repositories
 
         public List<Prestamo> GetActivos()
         {
-            var prestamos = new List<Prestamo>();
-            using var connection = DbConnectionFactory.CreateConnection();
-            connection.Open();
-            var command = connection.CreateCommand();
-            command.CommandText = "SELECT Id, LibroId, UsuarioDocumento, FechaPrestamo, FechaDevolucion, Estado FROM Prestamos WHERE Estado = 'Activo'";
-            using var reader = command.ExecuteReader();
-            while (reader.Read())
-            {
-                prestamos.Add(MapFromReader(reader));
-            }
-            return prestamos;
+            return QueryPrestamos(SelectPrestamos + " WHERE p.Estado = @estado", ("@estado", EstadoPrestamo.Activo.ToString()));
         }
 
         public List<Prestamo> GetDevueltos()
         {
-            var prestamos = new List<Prestamo>();
-            using var connection = DbConnectionFactory.CreateConnection();
-            connection.Open();
-            var command = connection.CreateCommand();
-            command.CommandText = "SELECT Id, LibroId, UsuarioDocumento, FechaPrestamo, FechaDevolucion, Estado FROM Prestamos WHERE Estado = 'Devuelto'";
-            using var reader = command.ExecuteReader();
-            while (reader.Read())
-            {
-                prestamos.Add(MapFromReader(reader));
-            }
-            return prestamos;
+            return QueryPrestamos(SelectPrestamos + " WHERE p.Estado = @estado", ("@estado", EstadoPrestamo.Devuelto.ToString()));
         }
 
         public List<Prestamo> GetVencidos()
         {
-            var prestamos = new List<Prestamo>();
-            using var connection = DbConnectionFactory.CreateConnection();
-            connection.Open();
-            var command = connection.CreateCommand();
-            command.CommandText = "SELECT Id, LibroId, UsuarioDocumento, FechaPrestamo, FechaDevolucion, Estado FROM Prestamos WHERE Estado = 'Activo'";
-            using var reader = command.ExecuteReader();
-            while (reader.Read())
+            var vencidos = new List<Prestamo>();
+            foreach (Prestamo prestamo in GetActivos())
             {
-                var prestamo = MapFromReader(reader);
                 if (prestamo.EstaVencido())
                 {
-                    prestamos.Add(prestamo);
+                    vencidos.Add(prestamo);
                 }
             }
-            return prestamos;
+            return vencidos;
         }
 
         public int Count()
@@ -159,31 +131,51 @@ namespace Biblioteca.Repositories
             return (double)sumaDias / prestamos.Count;
         }
 
+        private static List<Prestamo> QueryPrestamos(string sql, params (string Nombre, object Valor)[] parametros)
+        {
+            var prestamos = new List<Prestamo>();
+            using var connection = DbConnectionFactory.CreateConnection();
+            connection.Open();
+            var command = connection.CreateCommand();
+            command.CommandText = sql;
+            foreach (var parametro in parametros)
+            {
+                command.Parameters.AddWithValue(parametro.Nombre, parametro.Valor);
+            }
+
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                prestamos.Add(MapFromReader(reader));
+            }
+            return prestamos;
+        }
+
         private static Prestamo MapFromReader(SqliteDataReader reader)
         {
             var libro = new Libro
             {
-                Id = reader.GetString(1),
-                Titulo = "Libro " + reader.GetString(1),
-                Autor = "Autor",
-                Anio = 2026,
-                Categoria = "General",
-                Disponible = true
+                Id = reader.GetString(4),
+                Titulo = reader.GetString(5),
+                Autor = reader.GetString(6),
+                Anio = reader.GetInt32(7),
+                Categoria = reader.GetString(8),
+                Disponible = reader.GetInt32(9) == 1
             };
             var usuario = new Usuario
             {
-                Documento = reader.GetString(2),
-                Nombre = "Usuario " + reader.GetString(2),
-                Email = "user@mail.com",
-                Telefono = "3000000000",
-                Activo = true
+                Documento = reader.GetString(10),
+                Nombre = reader.GetString(11),
+                Email = reader.GetString(12),
+                Telefono = reader.GetString(13),
+                Activo = reader.GetInt32(14) == 1
             };
-            var estado = Enum.Parse<EstadoPrestamo>(reader.GetString(5));
-            var fechaPrestamo = DateTime.Parse(reader.GetString(3));
+            var estado = Enum.Parse<EstadoPrestamo>(reader.GetString(3));
+            var fechaPrestamo = DateTime.Parse(reader.GetString(1));
             DateTime? fechaDevolucion = null;
-            if (!reader.IsDBNull(4))
+            if (!reader.IsDBNull(2))
             {
-                fechaDevolucion = DateTime.Parse(reader.GetString(4));
+                fechaDevolucion = DateTime.Parse(reader.GetString(2));
             }
 
             return new Prestamo

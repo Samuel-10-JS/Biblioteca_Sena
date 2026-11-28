@@ -1,17 +1,16 @@
-<<<<<<< HEAD
-# .NET Core / Visual Studio Code gitignore
-bin/
-obj/
-.vs/
-*.user
-*.suo
-.DS_Store
-=======
 # .NET Core / Visual Studio
 [Bb]in/
 [Oo]bj/
+[Dd]ebug/
+[Rr]elease/
 *.user
 *.suo
 .vs/
 .vscode/
->>>>>>> develop
+
+# Archivos generados en tiempo de ejecución
+*.db
+*.db-shm
+*.db-wal
+*.log
+.DS_Store

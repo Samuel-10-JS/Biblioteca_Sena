@@ -20,7 +20,7 @@ class Program
 
         libroService = new LibroService(libroRepository);
         usuarioService = new UsuarioService(usuarioRepository);
-        prestamoService = new PrestamoService(prestamoRepository);
+        prestamoService = new PrestamoService(prestamoRepository, libroRepository, usuarioRepository);
 
         CargarDatosIniciales();
 
@@ -55,7 +55,7 @@ class Program
             if (libro1 != null && usuario1 != null)
             {
                 Prestamo p1 = new Prestamo("P001", libro1, usuario1, DateTime.Now.AddDays(-10));
-                prestamoService.AgregarPrestamo(p1);
+                prestamoService.RegistrarPrestamo(p1, out _);
             }
         }
     }
@@ -496,14 +496,21 @@ class Program
     {
         Console.Write("\nIngrese ID del libro a eliminar: ");
         string id = Console.ReadLine();
-        bool eliminado = libroService.EliminarLibro(id);
-        if (eliminado)
+        try
         {
-            Console.WriteLine($"Libro '{id}' eliminado con éxito de SQLite.");
+            bool eliminado = libroService.EliminarLibro(id);
+            if (eliminado)
+            {
+                Console.WriteLine($"Libro '{id}' eliminado con éxito de SQLite.");
+            }
+            else
+            {
+                Console.WriteLine($"No se pudo eliminar el libro '{id}' (puede estar prestado o no existir).");
+            }
         }
-        else
+        catch (Microsoft.Data.Sqlite.SqliteException)
         {
-            Console.WriteLine($"No se pudo eliminar el libro '{id}' (puede estar prestado o no existir).");
+            Console.WriteLine($"[Error] No se puede eliminar el libro '{id}' porque tiene préstamos registrados.");
         }
     }
 
@@ -571,14 +578,21 @@ class Program
     {
         Console.Write("\nIngrese Documento del usuario a eliminar: ");
         string doc = Console.ReadLine();
-        bool eliminado = usuarioService.EliminarUsuario(doc);
-        if (eliminado)
+        try
         {
-            Console.WriteLine($"Usuario '{doc}' eliminado con éxito de SQLite.");
+            bool eliminado = usuarioService.EliminarUsuario(doc);
+            if (eliminado)
+            {
+                Console.WriteLine($"Usuario '{doc}' eliminado con éxito de SQLite.");
+            }
+            else
+            {
+                Console.WriteLine($"No se pudo eliminar el usuario '{doc}'.");
+            }
         }
-        else
+        catch (Microsoft.Data.Sqlite.SqliteException)
         {
-            Console.WriteLine($"No se pudo eliminar el usuario '{doc}'.");
+            Console.WriteLine($"[Error] No se puede eliminar el usuario '{doc}' porque tiene préstamos registrados.");
         }
     }
 
@@ -594,15 +608,17 @@ class Program
 
         Libro libro = libroService.BuscarPorIdOIsbn(idLibro);
         Usuario usuario = usuarioService.BuscarPorDocumento(docUser);
+        Prestamo nuevo = new Prestamo(id, libro ?? new Libro(), usuario ?? new Usuario(), DateTime.Now);
 
-        if (libro == null) libro = new Libro(idLibro, "Libro Auxiliar", "Autor", 2026, "General");
-        if (usuario == null) usuario = new Usuario(docUser, "Usuario Auxiliar", "user@mail.com", "3000000000");
-
-        Prestamo nuevo = new Prestamo(id, libro, usuario, DateTime.Now);
-        prestamoService.AgregarPrestamo(nuevo);
-
-        Console.WriteLine("\n[Préstamo Creado en SQLite]");
-        Console.WriteLine(nuevo.DetalleCompleto());
+        if (prestamoService.RegistrarPrestamo(nuevo, out string mensaje))
+        {
+            Console.WriteLine($"\n{mensaje}");
+            Console.WriteLine(nuevo.DetalleCompleto());
+        }
+        else
+        {
+            Console.WriteLine($"\n[Error] {mensaje}");
+        }
     }
 
     static void ListLoansMenu()
@@ -681,23 +697,14 @@ class Program
     {
         Console.Write("\nIngrese ID Préstamo a devolver: ");
         string id = Console.ReadLine();
-        Prestamo p = prestamoService.BuscarPorId(id);
-        if (p != null)
+        if (prestamoService.RegistrarDevolucion(id, out string mensaje))
         {
-            p.FechaDevolucion = DateTime.Now;
-            p.Estado = EstadoPrestamo.Devuelto;
-            prestamoService.UpdatePrestamo(p);
-            if (p.LibroPrestado != null)
-            {
-                p.LibroPrestado.Disponible = true;
-                libroService.UpdateLibro(p.LibroPrestado);
-            }
-            Console.WriteLine("Devolución registrada en SQLite:");
-            Console.WriteLine(p.DetalleCompleto());
+            Console.WriteLine($"\n{mensaje}");
+            Console.WriteLine(prestamoService.BuscarPorId(id).DetalleCompleto());
         }
         else
         {
-            Console.WriteLine("Préstamo no encontrado.");
+            Console.WriteLine($"\n[Error] {mensaje}");
         }
     }
 
@@ -820,7 +827,8 @@ class Program
     static void SaveData()
     {
         Console.WriteLine("\n--- PERSISTENCIA SQLITE ---");
-        Console.WriteLine("Todos los datos se guardan automáticamente en la base de datos SQLite (biblioteca.db) cada vez que se registra, actualiza o elimina un registro.");
+        Console.WriteLine($"Archivo de base de datos: {Biblioteca.Repositories.DbConnectionFactory.DatabasePath}");
+        Console.WriteLine("Todos los datos se guardan automáticamente en SQLite cada vez que se registra, actualiza o elimina un registro.");
         Console.WriteLine($"Libros en DB: {libroService.ObtenerTotalLibros()}");
         Console.WriteLine($"Usuarios en DB: {usuarioService.ObtenerTotalUsuarios()}");
         Console.WriteLine($"Préstamos en DB: {prestamoService.ObtenerTotalPrestamos()}");
